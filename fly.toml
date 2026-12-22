@@ -13,7 +13,7 @@ primary_region = "bom" # Mumbai, nearest to the dataset's Indian cities
 [env]
   NODE_ENV = "production"
   PORT = "8787"
-  SIM_SPEED = "30"
+  SIM_SPEED = "5"
   EVAL_ENABLED = "true"
 
 [http_service]
