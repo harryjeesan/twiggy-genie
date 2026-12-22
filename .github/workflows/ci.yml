@@ -7,7 +7,7 @@ name: ci
 # MCP smoke client and the live trap suite -> Playwright smoke on Genie.
 #
 # What runs where (be precise):
-# - test:integration (REST, 54) and test:mcp (MCP traps, 46) run IN PROCESS
+# - test:integration (REST, 63) and test:mcp (MCP traps, 46) run IN PROCESS
 #   on the in-memory repository: their harnesses unset DATABASE_URL and call
 #   app.fetch directly. They test the HTTP + domain behaviour, not Postgres.
 # - db:migrate/db:seed prove the SQL applies to a real Postgres.
@@ -208,6 +208,41 @@ jobs:
             evals/results
           if-no-files-found: ignore
           retention-days: 3
+
+  container:
+    name: Server container (Dockerfile.vercel)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image Vercel builds
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.vercel
+          tags: twiggy-server:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run it (in-memory repository) and check /healthz and the eval token
+        run: |
+          docker run -d --name twiggy -p 8787:8787 -e PORT=8787 -e EVAL_ENDPOINT_ENABLED=true twiggy-server:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8787/healthz; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8787/healthz
+          curl -fsS -X POST http://localhost:8787/api/eval/token \
+            -H 'Content-Type: application/json' \
+            -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' | grep -q '"token"'
+
+      - name: Container logs
+        if: always()
+        run: docker logs twiggy || true
 
   e2e-smoke:
     name: Playwright smoke (mocked LLM)
