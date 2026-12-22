@@ -12,6 +12,7 @@
  * treated as data: they're only ever interpolated into a quoted suggestion,
  * never into instructions.
  */
+import { stripTrailingSlash } from './config';
 
 export interface RecentOrderItem {
   dish_id: string;
@@ -98,7 +99,7 @@ export function createHttpRecentOrdersSource(opts: {
   return {
     async getRecentOrders() {
       try {
-        const res = await fetchImpl(`${opts.apiUrl.replace(/\/+$/, '')}/api/v1/me/recent-orders`, {
+        const res = await fetchImpl(`${stripTrailingSlash(opts.apiUrl)}/api/v1/me/recent-orders`, {
           headers: { Authorization: `Bearer ${opts.bearerToken}` },
           signal: AbortSignal.timeout(opts.timeoutMs ?? 3000),
         });

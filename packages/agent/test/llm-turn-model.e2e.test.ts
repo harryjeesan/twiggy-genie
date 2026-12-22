@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectToMcpServer, type GenieMcpSession } from '../src/mcp-client';
 import { createGenieAgent, type GenieAgent } from '../src/agent';
 import { createLlmTurnModel } from '../src/llm-turn-model';
-import { mintEvalToken } from '../src/config';
+import { mintEvalToken, stripTrailingSlash } from '../src/config';
 import { isServerReachable } from '../src/scenarios/real-server';
 import type { AgentEvent, AgentToolResultEvent } from '../src/events';
 import type { UserProfile } from '../src/types';
@@ -236,7 +236,7 @@ defineLlmPathSuite('the mock MCP server', () => async (profile) => {
 });
 
 // (b) the real apps/server, when reachable.
-const apiUrl = (process.env.TWIGGY_API_URL ?? 'http://localhost:8787').replace(/\/+$/, '');
+const apiUrl = stripTrailingSlash(process.env.TWIGGY_API_URL ?? 'http://localhost:8787');
 const realReachable = await isServerReachable(apiUrl);
 describe.skipIf(!realReachable)('real server', () => {
   defineLlmPathSuite(

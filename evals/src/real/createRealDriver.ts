@@ -18,6 +18,7 @@
 import {
   createGenieAgent,
   connectToMcpServer,
+  stripTrailingSlash,
   type AgentEvent,
   type GenieAgent,
 } from '@twiggy/agent';
@@ -88,7 +89,7 @@ function asToolName(name: string): McpToolName {
 }
 
 export function createRealDriver(options: RealDriverOptions): Driver & { close(): Promise<void> } {
-  const base = options.baseUrl.replace(/\/+$/, '');
+  const base = stripTrailingSlash(options.baseUrl);
   const mcpUrl = `${base}${MCP_PATH}`;
   const sessions = new Map<string, SessionState>();
 

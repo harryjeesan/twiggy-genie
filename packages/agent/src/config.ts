@@ -33,8 +33,11 @@ function read(env: Env, ...names: string[]): string | undefined {
   return undefined;
 }
 
-function stripTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, '');
+/** Drops trailing slashes. A loop, not `/\/+$/`, which is quadratic on long runs of '/'. */
+export function stripTrailingSlash(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return url.slice(0, end);
 }
 
 export interface McpTarget {

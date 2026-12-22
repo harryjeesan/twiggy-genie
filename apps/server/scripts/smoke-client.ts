@@ -28,11 +28,16 @@ function check(label: string, cond: boolean, detail?: unknown): void {
     console.log(`  ok   ${label}`);
   } else {
     failed++;
-    console.log(
-      `  FAIL ${label}`,
-      detail === undefined ? '' : JSON.stringify(detail).slice(0, 400),
-    );
+    console.log(`  FAIL ${label}`, detail === undefined ? '' : redact(detail).slice(0, 400));
   }
+}
+
+/** Failure details can echo tokens back (eval token, bearer headers); mask them before logging. */
+function redact(detail: unknown): string {
+  const json = JSON.stringify(detail, (key, value: unknown) =>
+    /token|authorization|secret|password|cookie/i.test(key) ? '[redacted]' : value,
+  );
+  return (json ?? String(detail)).replace(/Bearer\s+[\w.~+/-]+=*/gi, 'Bearer [redacted]');
 }
 
 interface Profile {

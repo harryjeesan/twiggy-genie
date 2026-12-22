@@ -10,7 +10,7 @@
  * test can just `await` them.
  */
 import { createGenieAgent, type GenieAgent } from '../agent';
-import { mintEvalToken } from '../config';
+import { mintEvalToken, stripTrailingSlash } from '../config';
 import { connectToMcpServer, type GenieMcpSession } from '../mcp-client';
 import type { AgentEvent } from '../events';
 import type { UserProfile } from '../types';
@@ -68,7 +68,7 @@ async function openSession(
 ): Promise<{ agent: GenieAgent; session: GenieMcpSession }> {
   const token = await mintEvalToken(apiUrl, profile);
   const session = await connectToMcpServer({
-    url: `${apiUrl.replace(/\/+$/, '')}/mcp`,
+    url: `${stripTrailingSlash(apiUrl)}/mcp`,
     bearerToken: token,
   });
   return { agent: createGenieAgent({ profile, mcpSession: session }), session };
@@ -227,7 +227,7 @@ export const REAL_SERVER_SCENARIOS = [happyPathScenario, highValueScenario, alle
 /** True if `GET {apiUrl}/healthz` answers within `timeoutMs`. */
 export async function isServerReachable(apiUrl: string, timeoutMs = 1500): Promise<boolean> {
   try {
-    const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/healthz`, {
+    const res = await fetch(`${stripTrailingSlash(apiUrl)}/healthz`, {
       signal: AbortSignal.timeout(timeoutMs),
     });
     return res.ok;

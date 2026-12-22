@@ -59,10 +59,8 @@ export async function handleAuth(request: NextRequest, mode: 'signup' | 'login')
       profile: userProfile,
     });
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Could not start a session.' },
-      { status: 503 },
-    );
+    console.error('[account] could not start a session:', err);
+    return jsonResponse({ error: 'Could not start a session.' }, { status: 503 });
   }
 
   const next = mode === 'signup' || !isProfileComplete(userProfile) ? '/profile?welcome=1' : '/';

@@ -63,7 +63,7 @@ function parseQuantity(text: string): number {
 }
 
 function parseMaxTotal(text: string, profile: EvalProfile): number | undefined {
-  const match = text.match(/under\s*(?:rs\.?|₹|rupees)?\s*(\d+)/i);
+  const match = text.match(/under\s*(?:(?:rs\.?|₹|rupees)\s*)?(\d+)/i);
   if (match) return Number(match[1]);
   return profile.budget;
 }
