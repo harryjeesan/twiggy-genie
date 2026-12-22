@@ -40,6 +40,7 @@ export {
   resolveRealMcpConnection,
   mintEvalToken,
   getAgentConfig,
+  stripTrailingSlash,
   type McpTarget,
   type ResolvedMcpConnection,
 } from './config';

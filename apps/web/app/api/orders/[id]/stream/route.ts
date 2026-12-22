@@ -35,7 +35,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           }
           if (status.status === 'DELIVERED' || status.status === 'CANCELLED') break;
         } catch (err) {
-          send({ error: err instanceof Error ? err.message : String(err) });
+          console.error('[api/orders/stream] tracking failed:', err);
+          send({ error: 'Live tracking stopped. Refresh to try again.' });
           break;
         }
         await new Promise((r) => setTimeout(r, 1000));

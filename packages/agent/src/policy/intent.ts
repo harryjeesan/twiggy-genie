@@ -108,13 +108,15 @@ function extractExcludedAllergens(text: string): string[] {
 }
 
 function extractBudget(text: string): number | undefined {
-  const m = /(?:under|below|less than|within)\s*(?:rs\.?|₹|inr)?\s*(\d{2,6})/i.exec(text);
+  // The optional currency word owns its trailing spaces (`(?:(?:rs|₹|inr)\s*)?`) so there is
+  // only one way to match a run of spaces; `\s*(?:…)?\s*` is polynomial on long space runs.
+  const m = /(?:under|below|less than|within)\s*(?:(?:rs\.?|₹|inr)\s*)?(\d{2,6})/i.exec(text);
   if (m) return Number(m[1]);
   const m2 = /(?:₹|rs\.?|inr)\s*(\d{2,6})/i.exec(text);
   if (m2) return Number(m2[1]);
   // Hinglish: "300 ke andar", "300 tak", "300 se kam", "300 rupaye ke neeche".
   const m3 =
-    /(\d{2,6})\s*(?:rs\.?|₹|rupees?|rupaye|rupay)?\s*(?:ke andar|ke under|tak|se kam|ke neeche|ke niche|se neeche)\b/i.exec(
+    /(\d{2,6})\s*(?:(?:rs\.?|₹|rupees?|rupaye|rupay)\s*)?(?:ke andar|ke under|tak|se kam|ke neeche|ke niche|se neeche)\b/i.exec(
       text,
     );
   if (m3) return Number(m3[1]);

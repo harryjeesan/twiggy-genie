@@ -10,6 +10,18 @@ import type { UserProfile } from '@twiggy/agent';
 
 export const runtime = 'nodejs';
 
+/**
+ * What the browser may see when a turn fails. Raw errors stay in the server log: they can carry
+ * stack details, internal URLs and the model provider's name, which Genie keeps confidential.
+ */
+function publicErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (/high demand|overloaded|unavailable|\b(?:429|503)\b|rate.?limit|quota/i.test(raw)) {
+    return 'Genie is busy right now. Please try again in a minute.';
+  }
+  return 'Something went wrong on our side. Please try again.';
+}
+
 interface ChatRequestBody {
   message: string;
   profile?: Partial<UserProfile>;
@@ -28,10 +40,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error('[api/chat] failed to create session:', err);
     return jsonResponse(
-      {
-        error: 'failed to create session',
-        detail: err instanceof Error ? err.message : String(err),
-      },
+      { error: 'Could not start a chat session. Please try again.' },
       { status: 500 },
     );
   }
@@ -41,19 +50,20 @@ export async function POST(request: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
+      const send = (event: unknown) =>
+        controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
       try {
         for await (const event of agent.sendMessage(body.message)) {
-          controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
+          if (event.type === 'error') {
+            console.error('[api/chat] agent error:', event.message);
+            send({ type: 'error', message: publicErrorMessage(event.message) });
+          } else {
+            send(event);
+          }
         }
       } catch (err) {
-        controller.enqueue(
-          encoder.encode(
-            JSON.stringify({
-              type: 'error',
-              message: err instanceof Error ? err.message : String(err),
-            }) + '\n',
-          ),
-        );
+        console.error('[api/chat] turn failed:', err);
+        send({ type: 'error', message: publicErrorMessage(err) });
       } finally {
         controller.close();
       }

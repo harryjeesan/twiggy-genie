@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGenieAgent } from '../src/agent';
-import { mintEvalToken } from '../src/config';
+import { mintEvalToken, stripTrailingSlash } from '../src/config';
 import { connectToMcpServer } from '../src/mcp-client';
 import { loadDishes } from '../src/mock-mcp/fixtures';
 import type { AgentEvent } from '../src/events';
@@ -114,7 +114,9 @@ async function runIntent(
 
 async function main(): Promise<void> {
   let child: ChildProcess | undefined;
-  let apiUrl = process.env.TWIGGY_API_URL?.replace(/\/+$/, '');
+  let apiUrl = process.env.TWIGGY_API_URL
+    ? stripTrailingSlash(process.env.TWIGGY_API_URL)
+    : undefined;
   if (!apiUrl) ({ url: apiUrl, child } = await startServer());
   let pass = 0;
   let n = 0;
