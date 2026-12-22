@@ -249,6 +249,9 @@ export const chatSessions = pgTable('chat_sessions', {
     .notNull()
     .references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Genie's conversation state (transcript, confirmation gate), so any web instance can continue it. */
+  state: jsonb('state'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const chatMessages = pgTable(

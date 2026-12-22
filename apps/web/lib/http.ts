@@ -12,10 +12,13 @@
  * `app/api/chat/route.ts` for the fuller note from where this was first
  * diagnosed.
  */
-export function jsonResponse(data: unknown, init?: { status?: number }): Response {
+export function jsonResponse(
+  data: unknown,
+  init?: { status?: number; headers?: Record<string, string> },
+): Response {
   return new Response(JSON.stringify(data), {
     status: init?.status ?? 200,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...init?.headers },
   });
 }
 

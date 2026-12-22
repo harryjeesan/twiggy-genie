@@ -11,6 +11,10 @@
  *     `GOOGLE_GENERATIVE_AI_API_KEY` (default `gemini-3.6-flash`).
  *   - `GENIE_MODEL_ID` overrides the default model id of whichever provider
  *     is picked.
+ *   - `GENIE_FALLBACK_MODEL_ID` names a backup model on the same provider,
+ *     used only when the primary is overloaded or rate limited (503/429)
+ *     before anything was streamed. Defaults: `claude-haiku-5-5` and
+ *     `gemini-3.5-flash-lite`. `none` turns the fallback off.
  *
  * `resolveLanguageModel()` returns `undefined` when nothing is configured;
  * `agent.ts` then drives the deterministic stub turn model instead.
@@ -21,10 +25,15 @@ export interface ResolvedModel {
   model: LanguageModel;
   provider: 'anthropic' | 'google';
   modelId: string;
+  /** Backup on the same provider for overload / rate-limit errors, if any. */
+  fallback?: LanguageModel;
+  fallbackModelId?: string;
 }
 
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
 export const DEFAULT_GOOGLE_MODEL = 'gemini-3.6-flash';
+export const DEFAULT_ANTHROPIC_FALLBACK_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_GOOGLE_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 type Env = Record<string, string | undefined>;
 
@@ -58,15 +67,44 @@ export function chooseModel(env: Env = process.env): ModelChoice {
   return { provider: 'stub' };
 }
 
+/** Pure: the backup model id for a choice, or undefined (none configured, or same as primary). */
+export function chooseFallbackModelId(
+  choice: ModelChoice,
+  env: Env = process.env,
+): string | undefined {
+  if (choice.provider === 'stub') return undefined;
+  const configured = env.GENIE_FALLBACK_MODEL_ID?.trim();
+  if (configured === 'none') return undefined;
+  const id =
+    configured ||
+    (choice.provider === 'anthropic'
+      ? DEFAULT_ANTHROPIC_FALLBACK_MODEL
+      : DEFAULT_GOOGLE_FALLBACK_MODEL);
+  return id === choice.modelId ? undefined : id;
+}
+
 async function tryProviders(env: Env): Promise<ResolvedModel | undefined> {
   const choice = chooseModel(env);
+  const fallbackModelId = chooseFallbackModelId(choice, env);
   if (choice.provider === 'anthropic') {
     const { anthropic } = await import('@ai-sdk/anthropic'); // reads ANTHROPIC_API_KEY itself
-    return { model: anthropic(choice.modelId!), provider: 'anthropic', modelId: choice.modelId! };
+    return {
+      model: anthropic(choice.modelId!),
+      provider: 'anthropic',
+      modelId: choice.modelId!,
+      fallback: fallbackModelId ? anthropic(fallbackModelId) : undefined,
+      fallbackModelId,
+    };
   }
   if (choice.provider === 'google') {
     const { google } = await import('@ai-sdk/google'); // reads GOOGLE_GENERATIVE_AI_API_KEY itself
-    return { model: google(choice.modelId!), provider: 'google', modelId: choice.modelId! };
+    return {
+      model: google(choice.modelId!),
+      provider: 'google',
+      modelId: choice.modelId!,
+      fallback: fallbackModelId ? google(fallbackModelId) : undefined,
+      fallbackModelId,
+    };
   }
   return undefined;
 }

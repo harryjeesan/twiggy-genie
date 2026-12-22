@@ -25,11 +25,12 @@
  * Serverless: `GenieAgent`s are cached per instance in a bounded, TTL-evicted
  * map. On a cache miss (another instance, cold start, eviction) the agent is
  * rebuilt from the cookie: same user and token, so the cart and orders, which
- * live on the Twiggy server, are intact. What does NOT survive a rebuild is
- * the in-memory chat transcript and confirmation-gate state: a preview shown
- * on another instance must be re-previewed before "yes" can place it (safe:
- * the gate fails closed). Persisting those (e.g. in the unused
- * `chat_sessions` / `chat_messages` tables) is the follow-up if needed.
+ * live on the Twiggy server, are intact. The conversation itself (text
+ * history, model transcript, confirmation-gate state, message count) is kept
+ * on the Twiggy server too: `loadChatState` before each turn and
+ * `saveChatState` after it, via `GET/PUT /api/v1/me/chat-sessions/{sid}`, so
+ * any instance can continue the chat and a "yes" still confirms the preview
+ * another instance showed. Mock mode keeps it in memory only.
  */
 import 'server-only';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -86,6 +87,9 @@ export interface SessionEntry {
   profile: UserProfile;
   isMock: boolean;
   lastUsed: number;
+  /** Where the chat state is stored (real mode only). */
+  stateUrl?: string;
+  token?: string;
 }
 
 export interface ResolvedSession {
@@ -239,6 +243,12 @@ async function buildEntry(payload: SessionCookiePayload): Promise<SessionEntry> 
     profile: payload.profile,
     isMock: payload.mode === 'mock',
     lastUsed: Date.now(),
+    ...(apiUrl && payload.mode === 'real'
+      ? {
+          stateUrl: `${apiUrl}/api/v1/me/chat-sessions/${encodeURIComponent(payload.sid)}`,
+          token: payload.token,
+        }
+      : {}),
   };
   agents.set(payload.sid, entry);
   evictStale(Date.now());
@@ -367,4 +377,46 @@ export async function getOrCreateSession(
   };
   const entry = await buildEntry(payload);
   return { entry, setCookie: cookieHeader(seal(payload)) };
+}
+
+// ---- chat state on the Twiggy server -------------------------------------------
+
+const STATE_TIMEOUT_MS = 5000;
+
+/**
+ * Brings the agent up to date with the stored conversation, if the stored copy
+ * is at least as far along as this instance's. Best effort: on any failure the
+ * agent carries on with what it has (the confirmation gate fails closed).
+ */
+export async function loadChatState(entry: SessionEntry): Promise<void> {
+  if (!entry.stateUrl || !entry.token) return;
+  try {
+    const res = await fetch(entry.stateUrl, {
+      headers: { Authorization: `Bearer ${entry.token}` },
+      signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
+      cache: 'no-store',
+    });
+    if (!res.ok) return;
+    const { state } = (await res.json()) as { state?: { userMessages?: unknown } };
+    const remoteCount = typeof state?.userMessages === 'number' ? state.userMessages : -1;
+    if (remoteCount >= entry.agent.getState().userMessages) entry.agent.setState(state);
+  } catch (err) {
+    console.warn('[genie-session] could not load chat state:', err);
+  }
+}
+
+/** Stores the conversation after a turn. Best effort. */
+export async function saveChatState(entry: SessionEntry): Promise<void> {
+  if (!entry.stateUrl || !entry.token) return;
+  try {
+    const res = await fetch(entry.stateUrl, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${entry.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state: entry.agent.getState() }),
+      signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
+    });
+    if (!res.ok) console.warn('[genie-session] could not save chat state: HTTP', res.status);
+  } catch (err) {
+    console.warn('[genie-session] could not save chat state:', err);
+  }
 }

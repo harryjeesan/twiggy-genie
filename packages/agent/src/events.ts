@@ -66,4 +66,8 @@ export interface TurnModelContext {
 
 export interface TurnModel {
   run(ctx: TurnModelContext): AsyncIterable<AgentEvent>;
+  /** JSON-safe snapshot of the model's own conversation state, so another process can resume it. */
+  exportState?(): unknown;
+  /** Restores `exportState()` output. Must ignore anything it doesn't recognise. */
+  importState?(state: unknown): void;
 }

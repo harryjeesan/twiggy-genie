@@ -71,6 +71,28 @@ describe.each(factories)('%s', (_name, factory) => {
 
   const [dishA, dishB] = seedDishes.filter((d) => d.restaurantId === seedDishes[0]!.restaurantId);
 
+  describe('chat state', () => {
+    it('round-trips per user and refuses a session id owned by another user', async () => {
+      const alice = await newUser();
+      const bob = await newUser();
+      const sid = randomUUID();
+      expect(await repo.getChatState(alice.id, sid)).toBeNull();
+
+      const state = { v: 1, history: [{ role: 'user', content: 'hi' }], gate: { userTurn: 1 } };
+      expect(await repo.saveChatState(alice.id, sid, state)).toBe(true);
+      expect(await repo.getChatState(alice.id, sid)).toEqual(state);
+
+      const next = { ...state, gate: { userTurn: 2 } };
+      expect(await repo.saveChatState(alice.id, sid, next)).toBe(true);
+      expect(await repo.getChatState(alice.id, sid)).toEqual(next);
+
+      // Bob can neither read nor overwrite Alice's session.
+      expect(await repo.getChatState(bob.id, sid)).toBeNull();
+      expect(await repo.saveChatState(bob.id, sid, { v: 1 })).toBe(false);
+      expect(await repo.getChatState(alice.id, sid)).toEqual(next);
+    });
+  });
+
   describe('catalogue (seeded)', () => {
     it('keeps dataset ids and converts prices to paise', async () => {
       const r = await repo.getRestaurant('R001');

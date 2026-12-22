@@ -1,14 +1,21 @@
 import type { NextRequest } from 'next/server';
 import {
   getOrCreateSession,
+  loadChatState,
+  saveChatState,
   DEFAULT_DEMO_PROFILE,
   SESSION_COOKIE,
   type ResolvedSession,
 } from '@/lib/genie-session';
 import { jsonResponse } from '@/lib/http';
+import { clientIp, takeChatSlot } from '@/lib/rate-limit';
 import type { UserProfile } from '@twiggy/agent';
 
 export const runtime = 'nodejs';
+/** A turn can take several model and tool calls. */
+export const maxDuration = 120;
+
+const MAX_MESSAGE_CHARS = 2000;
 
 /**
  * What the browser may see when a turn fails. Raw errors stay in the server log: they can carry
@@ -28,9 +35,27 @@ interface ChatRequestBody {
 }
 
 export async function POST(request: NextRequest) {
-  const body = (await request.json()) as ChatRequestBody;
+  let body: ChatRequestBody;
+  try {
+    body = (await request.json()) as ChatRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body.' }, { status: 400 });
+  }
   if (!body.message || typeof body.message !== 'string') {
     return jsonResponse({ error: 'message is required' }, { status: 400 });
+  }
+  if (body.message.length > MAX_MESSAGE_CHARS) {
+    return jsonResponse(
+      { error: `Please keep messages under ${MAX_MESSAGE_CHARS} characters.` },
+      { status: 400 },
+    );
+  }
+  const retryAfter = takeChatSlot(clientIp(request.headers));
+  if (retryAfter > 0) {
+    return jsonResponse(
+      { error: 'Too many messages. Please wait a moment and try again.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfter) } },
+    );
   }
 
   let resolved: ResolvedSession;
@@ -45,7 +70,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { agent } = resolved.entry;
+  const { entry } = resolved;
+  const { agent } = entry;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -53,6 +79,7 @@ export async function POST(request: NextRequest) {
       const send = (event: unknown) =>
         controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
       try {
+        await loadChatState(entry);
         for await (const event of agent.sendMessage(body.message)) {
           if (event.type === 'error') {
             console.error('[api/chat] agent error:', event.message);
@@ -65,6 +92,7 @@ export async function POST(request: NextRequest) {
         console.error('[api/chat] turn failed:', err);
         send({ type: 'error', message: publicErrorMessage(err) });
       } finally {
+        await saveChatState(entry);
         controller.close();
       }
     },
