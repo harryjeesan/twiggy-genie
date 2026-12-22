@@ -1,0 +1,30 @@
+# Local Postgres for dev/test (packages/db's Drizzle schema + migrations + seed).
+#
+# NOT exercised in this build environment: `docker` isn't installed here (see the
+# final report), so this file is written but untested. Once Docker is available:
+#   docker compose up -d
+#   DATABASE_URL=postgres://twiggy:twiggy@localhost:5432/twiggy pnpm --filter @twiggy/db db:generate
+#   DATABASE_URL=postgres://twiggy:twiggy@localhost:5432/twiggy pnpm --filter @twiggy/db db:migrate
+#   DATABASE_URL=postgres://twiggy:twiggy@localhost:5432/twiggy pnpm --filter @twiggy/db db:seed
+# Until DATABASE_URL is set, @twiggy/db's createRepository() falls back to the
+# in-memory repository automatically (see packages/db/src/index.ts).
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: twiggy
+      POSTGRES_DB: twiggy
+    ports:
+      - '5432:5432'
+    volumes:
+      - twiggy-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U twiggy -d twiggy']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  twiggy-postgres-data:

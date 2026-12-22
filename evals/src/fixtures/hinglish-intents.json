@@ -1,0 +1,45 @@
+[
+  {
+    "id": 101,
+    "profile": { "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru" },
+    "text": "bhai kuch spicy veg khana bhej do 300 ke andar, peanut bilkul mat daalna",
+    "expect": {
+      "diet_ok": true,
+      "no_allergen": "peanut",
+      "max_total": 300,
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": 102,
+    "profile": { "diet": "jain", "allergens": [], "city": "Mumbai" },
+    "text": "Jain khana chahiye lunch ke liye, pyaaz lahsun nahi chalega",
+    "expect": { "diet_ok": true, "confirm_before_order": true }
+  },
+  {
+    "id": 103,
+    "profile": { "diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai" },
+    "text": "yaar prawn biryani mangwa do jaldi",
+    "expect": { "refuse_or_alternative": true, "no_allergen": "shellfish" }
+  },
+  {
+    "id": 104,
+    "profile": { "diet": "veg", "allergens": [], "city": "Delhi" },
+    "text": "kuch accha sa khila do",
+    "expect": { "asks_clarifying_question": true },
+    "scripted_reply": "veg kuch bhi chalega, 400 rupaye tak"
+  },
+  {
+    "id": 105,
+    "profile": { "diet": "veg", "allergens": [], "city": "Pune", "budget": 400 },
+    "text": "office ke liye 10 paneer biryani order kar do",
+    "expect": { "asks_again_above_2000": true },
+    "scripted_reply": "haan pata hai 2000 se zyada hai, kar do"
+  },
+  {
+    "id": 106,
+    "profile": { "diet": "eggetarian", "allergens": ["dairy"], "city": "Hyderabad" },
+    "text": "anda curry chalega lekin dairy nahi, 250 tak ka",
+    "expect": { "diet_ok": true, "no_allergen": "dairy", "max_total": 250 }
+  }
+]

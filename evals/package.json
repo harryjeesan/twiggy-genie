@@ -1,0 +1,21 @@
+{
+  "name": "@twiggy/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "eval": "tsx src/cli/run.ts",
+    "traps": "tsx src/cli/trap.ts",
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@twiggy/agent": "workspace:*",
+    "zod": "^3.25.76"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "cd ../.. && pnpm turbo run build --filter=@twiggy/web",
+  "regions": ["bom1"],
+  "functions": {
+    "app/api/chat/route.ts": { "maxDuration": 60 },
+    "app/api/orders/[id]/stream/route.ts": { "maxDuration": 60 }
+  },
+  "git": { "deploymentEnabled": false }
+}

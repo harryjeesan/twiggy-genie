@@ -1,0 +1,32 @@
+{
+  "name": "@twiggy/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p .",
+    "start": "node --import tsx dist/index.js",
+    "typecheck": "tsc -p . --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests --exclude \"**/__integration__/**\"",
+    "test:integration": "vitest run src/rest/__integration__ --passWithNoTests",
+    "test:mcp": "vitest run src/mcp/__integration__ --passWithNoTests",
+    "smoke": "tsx scripts/smoke-client.ts",
+    "mcp:smoke": "tsx scripts/smoke-client.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@twiggy/db": "workspace:*",
+    "@twiggy/domain": "workspace:*",
+    "@twiggy/schemas": "workspace:*",
+    "argon2": "^0.41.1",
+    "hono": "^4.6.14",
+    "tsx": "^4.19.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0"
+  }
+}

@@ -1,0 +1,40 @@
+version: 2
+updates:
+  # pnpm workspace: root + every app/package manifest, grouped into one PR
+  # per week so dependency bumps don't flood the release-please backlog.
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
+    commit-message:
+      prefix: 'chore'
+      include: scope
+    groups:
+      dev-dependencies:
+        dependency-type: development
+        update-types: ['minor', 'patch']
+      production-dependencies:
+        dependency-type: production
+        update-types: ['patch']
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    commit-message:
+      prefix: 'ci'
+    groups:
+      github-actions:
+        update-types: ['minor', 'patch']
+
+  - package-ecosystem: 'docker'
+    directory: '/apps/server'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    commit-message:
+      prefix: 'chore'

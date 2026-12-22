@@ -1,0 +1,94 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChatPanel, type ChatPanelHandle } from '@/components/chat/chat-panel';
+import { CartPanel } from '@/components/cart/cart-panel';
+import { PreviewCard } from '@/components/order/preview-card';
+import { OrderTracker } from '@/components/order/order-tracker';
+import type { Cart, PreviewOrderOutput } from '@twiggy/agent';
+
+/** The Genie chat + cart + preview + tracker. `guest` shows the sign-up prompt. */
+export function GenieApp({ guest }: { guest: boolean }) {
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [preview, setPreviewState] = useState<PreviewOrderOutput | null>(null);
+  // Set once the server answered the first "yes" with HIGH_VALUE_ACK_REQUIRED.
+  const [awaitingSecondYes, setAwaitingSecondYes] = useState(false);
+  const setPreview = useCallback((p: PreviewOrderOutput | null) => {
+    setPreviewState(p);
+    setAwaitingSecondYes(false);
+  }, []);
+  const [orderId, setOrderId] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const chatRef = useRef<ChatPanelHandle>(null);
+
+  const refreshCart = useCallback(async () => {
+    try {
+      const res = await fetch('/api/cart');
+      if (res.ok) setCart((await res.json()) as Cart);
+    } catch {
+      // best-effort; the chat trace already shows the authoritative result
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCart();
+  }, [refreshCart]);
+
+  return (
+    <main className="mx-auto flex h-full max-w-6xl flex-col gap-4 p-4 lg:flex-row">
+      <section className="flex min-h-0 flex-1 flex-col rounded-[var(--radius)] border border-border bg-card">
+        <header className="border-b border-border p-3">
+          <h1 className="text-sm font-semibold">Twiggy Genie</h1>
+          <p className="text-xs text-muted-foreground">
+            Order food through MCP tools -- every call is shown below.
+          </p>
+          {guest && (
+            <p className="mt-2 rounded-[var(--radius)] border border-primary/30 bg-primary/10 px-2 py-1.5 text-xs">
+              You&apos;re chatting as a <span className="font-medium">Guest</span> with a demo
+              profile (veg, no peanuts, Bengaluru, ₹500).{' '}
+              <Link
+                href="/signup"
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                Sign up to save your profile and orders
+              </Link>
+              .
+            </p>
+          )}
+        </header>
+        <ChatPanel
+          ref={chatRef}
+          onCartMightHaveChanged={refreshCart}
+          onPreview={setPreview}
+          onHighValueAckNeeded={() => setAwaitingSecondYes(true)}
+          onOrderPlaced={(id) => {
+            setOrderId(id);
+            void refreshCart();
+          }}
+        />
+      </section>
+      <aside className="flex w-full flex-col gap-4 lg:w-80">
+        <CartPanel cart={cart} />
+        {preview && (
+          <PreviewCard
+            preview={preview}
+            busy={confirming}
+            awaitingSecondYes={awaitingSecondYes}
+            onConfirm={async (message) => {
+              setConfirming(true);
+              try {
+                // Same gated chat path as typing it: never calls place_order directly.
+                await chatRef.current?.send(message);
+              } finally {
+                setConfirming(false);
+              }
+            }}
+            onDismiss={() => setPreview(null)}
+          />
+        )}
+        {orderId && <OrderTracker orderId={orderId} />}
+      </aside>
+    </main>
+  );
+}

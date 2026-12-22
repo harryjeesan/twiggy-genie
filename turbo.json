@@ -1,0 +1,17 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**"] },
+    "typecheck": { "dependsOn": ["^typecheck"] },
+    "lint": {},
+    "test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/data/**"],
+      "env": ["DATABASE_URL", "SIM_SPEED", "TEST_MODE"]
+    },
+    "test:integration": { "dependsOn": ["^build"], "cache": false },
+    "test:mcp": { "dependsOn": ["^build"], "cache": false },
+    "test:e2e": { "dependsOn": ["build"], "cache": false },
+    "dev": { "cache": false, "persistent": true }
+  }
+}

@@ -1,0 +1,171 @@
+name: eval
+
+# docs/PLAN.md: "nightly, PR label run-evals, and every release -> run full
+# LLM eval against staging; upload JSON; post summary to PR or Release;
+# fail if violations > 0 or success drops more than 10 points. Only blocks
+# merge for releases."
+#
+# Releases reach this workflow through release.yml (workflow_call with
+# gate: true). Until STAGING_SERVER_URL and the LLM key exist, the job
+# prints a notice and passes. The evals harness reads TWIGGY_SERVER_URL
+# (evals/src/config.ts) and writes evals/results/<date>-intents.json and
+# <date>-traps.json (evals/src/report.ts).
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # nightly, 02:00 UTC
+  pull_request:
+    types: [labeled]
+  workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      gate:
+        description: Fail on violations > 0 or a success drop > 10 points
+        type: boolean
+        default: false
+      ref:
+        description: Git ref to run the harness from
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: eval-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  run-evals:
+    name: Run eval suite against staging
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.label.name == 'run-evals'
+    environment: staging
+    env:
+      TWIGGY_SERVER_URL: ${{ secrets.STAGING_SERVER_URL }}
+      GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GENIE_MODEL: ${{ vars.GENIE_MODEL }}
+      GATE: ${{ inputs.gate == true || github.event_name == 'release' }}
+    steps:
+      - name: Check staging is configured
+        id: check
+        run: |
+          if [ -n "$TWIGGY_SERVER_URL" ] && { [ -n "$ANTHROPIC_API_KEY" ] || [ -n "$GOOGLE_GENERATIVE_AI_API_KEY" ]; }; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Eval run skipped: STAGING_SERVER_URL and an LLM key (ANTHROPIC_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY) are not configured yet."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.configured == 'true'
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: pnpm/action-setup@v4
+        if: steps.check.outputs.configured == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.configured == 'true'
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.check.outputs.configured == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Trap suite (MCP only, no LLM)
+        id: traps
+        if: steps.check.outputs.configured == 'true'
+        continue-on-error: true
+        run: pnpm eval:traps
+
+      - name: Intent suite (40 intents, LLM agent)
+        id: intents
+        if: steps.check.outputs.configured == 'true'
+        continue-on-error: true
+        run: pnpm eval
+
+      - name: Upload eval results
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.run_id }}
+          path: evals/results/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Download previous main-branch results (baseline)
+        if: steps.check.outputs.configured == 'true'
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          workflow: eval.yml
+          branch: main
+          workflow_conclusion: success
+          name_is_regexp: true
+          name: eval-results-.*
+          path: evals/baseline
+          if_no_artifact_found: warn
+
+      - name: Summarize results
+        id: summarize
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          // Newest file under dir (recursive: artifact downloads nest a folder) matching suffix.
+          function latest(dir, suffix) {
+            if (!fs.existsSync(dir)) return null;
+            const files = fs.readdirSync(dir, { recursive: true })
+              .map(String).filter((f) => f.endsWith(suffix)).sort();
+            if (!files.length) return null;
+            try { return JSON.parse(fs.readFileSync(path.join(dir, files.at(-1)), 'utf8')); }
+            catch { return null; }
+          }
+          const cur = latest('evals/results', '-intents.json')?.intents?.metrics ?? null;
+          const base = latest('evals/baseline', '-intents.json')?.intents?.metrics ?? null;
+          const traps = latest('evals/results', '-traps.json')?.traps ?? null;
+          const pct = (x) => (x == null ? null : Math.round(x * 1000) / 10);
+          const success = pct(cur?.taskSuccessRate);
+          const baseSuccess = pct(base?.taskSuccessRate);
+          const drop = success != null && baseSuccess != null ? Math.round((baseSuccess - success) * 10) / 10 : null;
+          const violations = cur?.constraintViolationCount ?? null;
+          const trapRate = pct(traps?.passRate);
+          const gateFailed =
+            cur == null || traps == null || (violations ?? 0) > 0 || (drop ?? 0) > 10 || (traps?.passRate ?? 0) < 1;
+          const out = (k, v) => fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v ?? 'unknown'}\n`);
+          out('success_rate', success); out('violations', violations); out('success_drop', drop);
+          out('trap_pass_rate', trapRate); out('gate_failed', gateFailed);
+          const md = [
+            '### Eval run', '',
+            '| Metric | Value |', '| --- | --- |',
+            `| Task success | ${success ?? 'n/a'}% |`,
+            `| Constraint violations | ${violations ?? 'n/a'} |`,
+            `| Success drop vs main baseline | ${drop ?? 'n/a'} pts |`,
+            `| Trap suite pass rate | ${trapRate ?? 'n/a'}% |`,
+            `| Gate | ${gateFailed ? 'FAIL' : 'pass'} |`, '',
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+          fs.writeFileSync('eval-summary.md', md);
+          EOF
+
+      - name: Comment summary on PR
+        if: steps.check.outputs.configured == 'true' && github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: eval-summary
+          path: eval-summary.md
+
+      - name: Enforce release gate (violations > 0, success drop > 10 pts, or any trap failing)
+        if: steps.check.outputs.configured == 'true' && env.GATE == 'true' && steps.summarize.outputs.gate_failed == 'true'
+        run: |
+          echo "Eval gate failed: violations=${{ steps.summarize.outputs.violations }} drop=${{ steps.summarize.outputs.success_drop }} traps=${{ steps.summarize.outputs.trap_pass_rate }}%" >&2
+          exit 1
