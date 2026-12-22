@@ -133,7 +133,9 @@ and a shared token, so every visitor is a separate user.
 
 The model is a hosted LLM with tool calling, configured through the environment variables
 listed in `apps/web/.env.example` (`GENIE_MODEL` and `GENIE_MODEL_ID` pick a specific
-provider and model). With no key set, Genie uses a deterministic stub model that drives the
+provider and model, `GENIE_FALLBACK_MODEL_ID` a backup for overload errors). Each
+conversation allows 50 messages (`GENIE_MAX_USER_MESSAGES`) and each IP 20 turns a minute
+(`GENIE_CHAT_PER_MINUTE`), which bounds model spend. With no key set, Genie uses a deterministic stub model that drives the
 same tools, which is what the tests and the reproducible evals use. Keys stay on the server,
 and Genie does not disclose which model powers it.
 
@@ -164,7 +166,7 @@ constants in `packages/domain/src/eta.ts`. Travel is measured to the user's deli
 of five neighbourhoods per city, set on the profile; the API accepts `lat`/`lng` within 40 km
 of the profile city). Without one, it is measured to the centre of the restaurant's city. Order status advances PLACED → ACCEPTED (+1 min)
 → PREPARING (+2) → OUT_FOR_DELIVERY → DELIVERED (at ETA), sped up by `SIM_SPEED` (server
-default 1, which is real time; `fly.toml` sets 30).
+default 1, which is real time; the deployment sets 30).
 
 ## Guardrails
 
@@ -248,7 +250,8 @@ data/               dataset (read-only; restaurant text is untrusted data)
 docs/               PLAN.md (the original plan)
 ARCHITECTURE.md     design, guardrails, ask-vs-act policy, eval learnings
 .github/            ci, pr-title, preview, eval, release, deploy, security workflows
-fly.toml            Fly.io config for the server (build context = repo root)
+Dockerfile.vercel   server container for Vercel (build context = repo root)
+fly.toml            alternative Fly.io config for the server
 ```
 
 ## Development
@@ -258,7 +261,7 @@ fly.toml            Fly.io config for the server (build context = repo root)
 | `pnpm dev`                                             | all dev servers (Turborepo)                                             |
 | `pnpm build`                                           | server `dist/` + web `.next/`                                           |
 | `pnpm test`                                            | Vitest unit tests in every package                                      |
-| `pnpm test:integration`, `pnpm test:mcp`               | REST integration suite (54) and MCP trap suite (46), in process         |
+| `pnpm test:integration`, `pnpm test:mcp`               | REST integration suite (63) and MCP trap suite (46), in process         |
 | `pnpm verify`                                          | typecheck + test + build                                                |
 | `pnpm smoke http://localhost:8787`                     | MCP smoke client (27 checks) against a running server                   |
 | `pnpm typecheck`, `pnpm lint`, `pnpm format:check`     | the CI quality gates                                                    |
@@ -267,7 +270,10 @@ fly.toml            Fly.io config for the server (build context = repo root)
 CI/CD runs on GitHub Actions: `ci`, `pr-title`, `preview`, `eval`, `release`, `deploy` and
 `security`. Conventional commits drive release-please. `fix:` is a patch bump, `feat:` a
 minor bump, and `!` a major bump. Merging the release PR tags `vX.Y.Z`, which deploys to
-production. The server is hosted on Fly.io, the web app on Vercel and the database on Neon.
+production. Everything is hosted on Vercel from GitHub: the server as a container
+(`Dockerfile.vercel`), Genie as a Next.js project (`apps/web`), and Postgres on Neon from the
+Vercel Marketplace. Genie stores each conversation on the server after every turn, so any
+instance can continue it.
 
 ## Scoring map
 
