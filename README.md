@@ -166,7 +166,7 @@ constants in `packages/domain/src/eta.ts`. Travel is measured to the user's deli
 of five neighbourhoods per city, set on the profile; the API accepts `lat`/`lng` within 40 km
 of the profile city). Without one, it is measured to the centre of the restaurant's city. Order status advances PLACED → ACCEPTED (+1 min)
 → PREPARING (+2) → OUT_FOR_DELIVERY → DELIVERED (at ETA), sped up by `SIM_SPEED` (server
-default 1, which is real time; the deployment sets 30).
+default 1, which is real time; the deployment sets 5, which keeps an order cancellable for a few minutes).
 
 ## Guardrails
 
