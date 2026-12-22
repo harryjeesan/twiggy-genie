@@ -1,0 +1,263 @@
+name: ci
+
+# docs/PLAN.md "Workflows" -> ci.yml:
+# pnpm install (cached) -> lint + Prettier -> typecheck -> unit tests ->
+# migrations + seed on a Postgres service container -> REST integration and
+# MCP trap suites -> build -> start the server on that Postgres -> smoke,
+# MCP smoke client and the live trap suite -> Playwright smoke on Genie.
+#
+# What runs where (be precise; see docs/DEPLOY.md "CI status"):
+# - test:integration (REST, 54) and test:mcp (MCP traps, 46) run IN PROCESS
+#   on the in-memory repository: their harnesses unset DATABASE_URL and call
+#   app.fetch directly. They test the HTTP + domain behaviour, not Postgres.
+# - db:migrate/db:seed prove the SQL applies to a real Postgres.
+# - Only the steps after "Start server" (smoke.mjs, pnpm smoke, eval:traps)
+#   hit a running server, and that server uses the Postgres service, so they
+#   are the steps that exercise DrizzleRepository.
+# - The Playwright job is skipped until @twiggy/web depends on
+#   @playwright/test.
+# Scripts still go through .github/scripts/run-if-defined.mjs, which warns
+# and passes if a script is missing (none are today).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  quality:
+    name: Lint, format, typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache turbo
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-quality-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-quality-
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Prettier check
+        run: pnpm run format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+  test-and-build:
+    name: Unit, integration, MCP traps, build, live smoke
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: twiggy
+          POSTGRES_PASSWORD: twiggy
+          POSTGRES_DB: twiggy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U twiggy"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # DATABASE_URL is deliberately NOT job-wide: unit tests must not need a
+      # database, and @twiggy/db switches to Postgres whenever it is set.
+      PG_URL: postgres://twiggy:twiggy@localhost:5432/twiggy_test
+      TEST_MODE: 'true'
+      SIM_SPEED: '30'
+      EVAL_ENABLED: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache turbo
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-test-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-test-
+
+      - name: Unit tests
+        run: pnpm test
+        env:
+          NODE_ENV: test
+
+      - name: Detect committed Drizzle migrations
+        id: migrations
+        run: |
+          if ls packages/db/migrations/*.sql >/dev/null 2>&1; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=no migrations::packages/db/migrations/ has no generated SQL yet (run pnpm --filter @twiggy/db db:generate and commit it). The server below runs on the in-memory repository."
+          fi
+
+      - name: Run migrations
+        if: steps.migrations.outputs.present == 'true'
+        run: node .github/scripts/run-if-defined.mjs db:migrate
+        env:
+          DATABASE_URL: ${{ env.PG_URL }}
+
+      - name: Seed database from data/
+        if: steps.migrations.outputs.present == 'true'
+        run: node .github/scripts/run-if-defined.mjs db:seed
+        env:
+          DATABASE_URL: ${{ env.PG_URL }}
+
+      - name: REST integration tests (in process, in-memory repository)
+        run: node .github/scripts/run-if-defined.mjs test:integration
+        env:
+          NODE_ENV: test
+
+      - name: MCP trap suite (in process, MCP SDK client)
+        run: node .github/scripts/run-if-defined.mjs test:mcp
+        env:
+          NODE_ENV: test
+
+      - name: Build (Turborepo)
+        run: pnpm build
+
+      - name: Start server (Postgres-backed) for smoke and live traps
+        # NODE_ENV must not be "test": apps/server/src/index.ts skips listen()
+        # in test mode. The workspace packages export TypeScript source, so the
+        # compiled server needs the tsx loader to import them (same as the
+        # Docker image's CMD).
+        env:
+          NODE_ENV: production
+          PORT: '8787'
+          DATABASE_URL: ${{ steps.migrations.outputs.present == 'true' && env.PG_URL || '' }}
+        run: |
+          [ -n "$DATABASE_URL" ] || unset DATABASE_URL
+          nohup node --import tsx apps/server/dist/index.js > server.log 2>&1 &
+          echo $! > server.pid
+
+      - name: Wait for server health
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:8787/healthz; then
+              echo
+              echo "server is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "server did not become healthy in time" >&2
+          cat server.log >&2
+          exit 1
+
+      - name: Contract smoke (eval token, 401, MCP tools, preview -> place round trip)
+        run: node .github/scripts/smoke.mjs http://localhost:8787
+
+      - name: MCP smoke client against the running server
+        run: pnpm smoke http://localhost:8787
+
+      - name: Live trap suite (15 traps, MCP only, no LLM) against the running server
+        run: pnpm eval:traps -- --driver real --base-url http://localhost:8787
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then kill "$(cat server.pid)" || true; fi
+
+      - name: Upload server log and build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            server.log
+            apps/server/dist
+            evals/results
+          if-no-files-found: ignore
+          retention-days: 3
+
+  e2e-smoke:
+    name: Playwright smoke (mocked LLM)
+    runs-on: ubuntu-latest
+    needs: test-and-build
+    env:
+      MOCK_LLM: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for a Playwright suite
+        id: e2e
+        run: |
+          if node -e "const p=require('./apps/web/package.json'); process.exit(p.devDependencies?.['@playwright/test'] || p.dependencies?.['@playwright/test'] ? 0 : 1)"; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=pending Playwright suite::@twiggy/web does not depend on @playwright/test yet; Playwright smoke skipped."
+          fi
+
+      - uses: pnpm/action-setup@v4
+        if: steps.e2e.outputs.present == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.e2e.outputs.present == 'true'
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.e2e.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        if: steps.e2e.outputs.present == 'true'
+        run: pnpm --filter @twiggy/web exec playwright install --with-deps chromium
+
+      - name: Build
+        if: steps.e2e.outputs.present == 'true'
+        run: pnpm build
+
+      - name: Playwright smoke tests against Genie
+        if: steps.e2e.outputs.present == 'true'
+        run: pnpm test:e2e
+
+      - name: Upload Playwright report
+        if: always() && steps.e2e.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
