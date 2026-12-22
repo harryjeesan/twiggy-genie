@@ -23,7 +23,11 @@ const MAX_MESSAGE_CHARS = 2000;
  */
 function publicErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
-  if (/high demand|overloaded|unavailable|\b(?:429|503)\b|rate.?limit|quota/i.test(raw)) {
+  if (
+    /high demand|overloaded|unavailable|stopped responding|timeout|\b(?:429|503)\b|rate.?limit|quota/i.test(
+      raw,
+    )
+  ) {
     return 'Genie is busy right now. Please try again in a minute.';
   }
   return 'Something went wrong on our side. Please try again.';
