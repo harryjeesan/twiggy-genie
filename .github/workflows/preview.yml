@@ -188,7 +188,7 @@ jobs:
             | Server (Fly.io) | ${{ needs.fly-preview.outputs.server_url != '' && format('[{0}]({0}) (MCP: `{0}/mcp`)', needs.fly-preview.outputs.server_url) || 'skipped (no FLY_API_TOKEN yet)' }} |
             | Genie web (Vercel) | ${{ needs.vercel-preview.outputs.web_url != '' && format('[{0}]({0})', needs.vercel-preview.outputs.web_url) || 'skipped (no VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID yet)' }} |
 
-            See docs/DEPLOY.md for the secrets each piece needs.
+            Each piece needs its repository secrets set before it deploys.
 
   teardown:
     name: Tear down preview environment

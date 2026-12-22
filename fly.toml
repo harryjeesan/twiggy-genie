@@ -1,8 +1,8 @@
 # Fly.io config for apps/server (Commerce API + /mcp + SSE).
 # Lives at the repo root because the Docker build context must be the whole
 # pnpm workspace. The app name below is a default; CI always passes
-# --app (FLY_APP_STAGING / FLY_APP_PRODUCTION / twiggy-pr-<n>), see
-# docs/DEPLOY.md. Secrets (DATABASE_URL, ...) are set with `fly secrets set`,
+# --app (FLY_APP_STAGING / FLY_APP_PRODUCTION / twiggy-pr-<n>).
+# Secrets (DATABASE_URL, ...) are set with `fly secrets set`,
 # never here.
 app = "twiggy-genie-server"
 primary_region = "bom" # Mumbai, nearest to the dataset's Indian cities

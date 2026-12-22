@@ -12,7 +12,7 @@
 //                    order consumed; place_order fails closed unless the cart hash still matches
 //                    that preview, so those items are the ordered items.
 //
-// Known gap (see evals/RESULTS.md, change requests): the server exposes neither order line items
+// Known gap: the server exposes neither order line items
 // nor guardrail_events to a bearer-token client, so guardrailEvents here are the guardrail error
 // codes the server returned to this session's tool calls, not rows read from guardrail_events.
 import {

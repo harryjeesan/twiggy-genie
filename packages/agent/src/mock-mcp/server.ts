@@ -3,7 +3,7 @@
  * `packages/agent` and `apps/web` can be developed and tested before
  * Team 2's real server exists.
  *
- * WHAT THIS MOCKS (see also packages/agent/README.md):
+ * WHAT THIS MOCKS:
  *   - The eight MCP tools from docs/PLAN.md, with the exact input/output
  *     shapes in `@twiggy/schemas` (re-exported by `../types.ts`), backed by the committed dataset in `data/`.
  *   - Bearer-token auth: `POST /mock/eval-token` mirrors the real
