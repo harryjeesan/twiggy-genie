@@ -98,6 +98,8 @@ export interface ApiProfile {
   allergens: string[];
   city: string;
   address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   budget?: number | null;
 }
 

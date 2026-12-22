@@ -10,7 +10,20 @@ export interface ProfileFormValue {
   diet: string;
   allergens: string[];
   city: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
   budget: number | null;
+}
+
+export type CityAreas = Readonly<
+  Record<string, readonly { name: string; lat: number; lng: number }[]>
+>;
+
+/** The picked area for saved coordinates, if they match one of the city's areas. */
+function areaFor(areas: CityAreas, city: string, lat: number | null, lng: number | null): string {
+  if (lat == null || lng == null) return '';
+  return areas[city]?.find((a) => a.lat === lat && a.lng === lng)?.name ?? '';
 }
 
 const DIET_INFO: Record<string, { label: string; hint: string }> = {
@@ -30,12 +43,14 @@ export function ProfileForm({
   diets,
   allergens: canonicalAllergens,
   cities,
+  areas,
   welcome,
 }: {
   initial: ProfileFormValue;
   diets: readonly string[];
   allergens: readonly string[];
   cities: readonly string[];
+  areas: CityAreas;
   welcome: boolean;
 }) {
   const [diet, setDiet] = useState(initial.diet);
@@ -46,6 +61,8 @@ export function ProfileForm({
     initial.allergens.filter((a) => !canonicalAllergens.includes(a)).join(', '),
   );
   const [city, setCity] = useState(initial.city);
+  const [address, setAddress] = useState(initial.address);
+  const [area, setArea] = useState(() => areaFor(areas, initial.city, initial.lat, initial.lng));
   const [budget, setBudget] = useState(initial.budget != null ? String(initial.budget) : '500');
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,7 +73,7 @@ export function ProfileForm({
     initial.city && !cities.includes(initial.city) ? [initial.city, ...cities] : cities;
 
   function validate() {
-    const errors: { diet?: string; city?: string; budget?: string } = {};
+    const errors: { diet?: string; city?: string; budget?: string; address?: string } = {};
     if (!diets.includes(diet)) errors.diet = 'Choose your diet.';
     if (!city) errors.city = 'Choose your city.';
     const n = Number(budget);
@@ -64,6 +81,7 @@ export function ProfileForm({
     else if (!Number.isInteger(n) || n <= 0)
       errors.budget = 'Budget must be a whole number of rupees above 0.';
     else if (n > 100000) errors.budget = 'Budget must be at most ₹1,00,000.';
+    if (address.length > 500) errors.address = 'Keep the address under 500 characters.';
     return errors;
   }
   const errors = touched ? validate() : {};
@@ -83,6 +101,7 @@ export function ProfileForm({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const point = areas[city]?.find((a) => a.name === area);
     setBusy(true);
     try {
       const res = await fetch('/api/profile', {
@@ -92,6 +111,8 @@ export function ProfileForm({
           diet,
           allergens: [...selected, ...extra],
           city,
+          address: address.trim(),
+          ...(point ? { lat: point.lat, lng: point.lng } : {}),
           budget: Number(budget),
         }),
       });
@@ -213,6 +234,7 @@ export function ProfileForm({
             value={city}
             onChange={(e) => {
               setCity(e.target.value);
+              setArea('');
               setSaved(false);
             }}
             aria-invalid={Boolean(errors.city)}
@@ -244,6 +266,50 @@ export function ProfileForm({
             disabled={busy}
           />
           <FieldError>{errors.budget}</FieldError>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="area">Delivery area</Label>
+          <select
+            id="area"
+            className={inputClassName}
+            value={area}
+            onChange={(e) => {
+              setArea(e.target.value);
+              setSaved(false);
+            }}
+            disabled={busy || !areas[city]?.length}
+          >
+            <option value="">{city ? `${city} city centre` : 'Choose a city first'}</option>
+            {(areas[city] ?? []).map((a) => (
+              <option key={a.name} value={a.name}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-muted-foreground">
+            Delivery times are worked out from this area.
+          </p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="address">Address</Label>
+          <textarea
+            id="address"
+            rows={2}
+            maxLength={500}
+            className={cn(inputClassName, 'h-auto resize-none py-2')}
+            placeholder="Flat, building, street"
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setSaved(false);
+            }}
+            aria-invalid={Boolean(errors.address)}
+            disabled={busy}
+          />
+          <FieldError>{errors.address}</FieldError>
         </div>
       </div>
 

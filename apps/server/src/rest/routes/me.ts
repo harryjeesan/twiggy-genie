@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createRepository } from '@twiggy/db';
+import { cityCentre, haversineKm } from '@twiggy/domain';
 import {
   DietSchema,
   normalizeAllergens,
@@ -18,23 +19,48 @@ import { generateOpaqueToken, hashToken } from '../lib/tokenHash.js';
 export const meRouter = new Hono();
 meRouter.use('*', requireAuth);
 
-meRouter.get('/profile', (c) => {
+meRouter.get('/profile', async (c) => {
   const user = c.get('authedUser');
+  const profile = await createRepository().getProfile(user.userId);
   return c.json({
     diet: user.diet,
     allergens: user.allergens,
     city: user.city,
+    address: profile?.address ?? null,
+    lat: profile?.lat ?? null,
+    lng: profile?.lng ?? null,
     budget: user.budget,
   });
 });
 
-const ProfileSchema = z.object({
-  diet: DietSchema,
-  allergens: z.array(z.string()),
-  city: z.string().min(1),
-  address: z.string().max(500).optional(),
-  budget: z.number().int().nonnegative().optional(),
-});
+/** A saved delivery point must be in the profile's city, or ETAs turn into cross-country trips. */
+const MAX_KM_FROM_CITY_CENTRE = 40;
+
+const ProfileSchema = z
+  .object({
+    diet: DietSchema,
+    allergens: z.array(z.string()),
+    city: z.string().min(1),
+    address: z.string().trim().max(500).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    budget: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((p, ctx) => {
+    if ((p.lat == null) !== (p.lng == null)) {
+      ctx.addIssue({ code: 'custom', path: ['lat'], message: 'Send lat and lng together.' });
+      return;
+    }
+    if (p.lat == null || p.lng == null) return;
+    const centre = cityCentre(p.city);
+    if (!centre || haversineKm(centre, { lat: p.lat, lng: p.lng }) > MAX_KM_FROM_CITY_CENTRE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lat'],
+        message: `The delivery location must be within ${MAX_KM_FROM_CITY_CENTRE} km of ${p.city}.`,
+      });
+    }
+  });
 
 /** Same normalisation as POST /api/eval/token: case, synonyms, rounding. */
 function normalizeProfileBody(body: unknown): unknown {
@@ -75,9 +101,9 @@ meRouter.put('/profile', async (c) => {
     diet: parsed.data.diet,
     allergens: parsed.data.allergens,
     city: parsed.data.city,
-    address: parsed.data.address ?? null,
-    lat: null,
-    lng: null,
+    address: parsed.data.address || null,
+    lat: parsed.data.lat ?? null,
+    lng: parsed.data.lng ?? null,
     defaultBudgetPaise: parsed.data.budget != null ? rupeesToPaise(parsed.data.budget) : null,
   });
 
@@ -86,6 +112,8 @@ meRouter.put('/profile', async (c) => {
     allergens: profile.allergens,
     city: profile.city,
     address: profile.address,
+    lat: profile.lat,
+    lng: profile.lng,
     budget: profile.defaultBudgetPaise != null ? paiseToRupees(profile.defaultBudgetPaise) : null,
   });
 });

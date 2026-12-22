@@ -175,6 +175,58 @@ export const KNOWN_CITIES = [
 ] as const;
 export type KnownCity = (typeof KNOWN_CITIES)[number];
 
+/**
+ * Delivery areas a user can pick on their profile. Nothing geocodes free-text addresses, so
+ * the area's fixed coordinates are what the ETA's travel term uses (approximate neighbourhood
+ * centres). Without one, ETAs fall back to the city centre.
+ */
+export const CITY_AREAS: Readonly<
+  Record<KnownCity, readonly { name: string; lat: number; lng: number }[]>
+> = {
+  Bengaluru: [
+    { name: 'Indiranagar', lat: 12.9784, lng: 77.6408 },
+    { name: 'Koramangala', lat: 12.9352, lng: 77.6245 },
+    { name: 'Jayanagar', lat: 12.925, lng: 77.5938 },
+    { name: 'Malleshwaram', lat: 13.0035, lng: 77.571 },
+    { name: 'Whitefield', lat: 12.9698, lng: 77.75 },
+  ],
+  Mumbai: [
+    { name: 'Colaba', lat: 18.9067, lng: 72.8147 },
+    { name: 'Lower Parel', lat: 18.9953, lng: 72.8302 },
+    { name: 'Bandra West', lat: 19.0596, lng: 72.8295 },
+    { name: 'Andheri West', lat: 19.1364, lng: 72.8296 },
+    { name: 'Powai', lat: 19.1176, lng: 72.906 },
+  ],
+  Delhi: [
+    { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 },
+    { name: 'Karol Bagh', lat: 28.6519, lng: 77.1909 },
+    { name: 'Rajouri Garden', lat: 28.6415, lng: 77.1209 },
+    { name: 'Hauz Khas', lat: 28.5494, lng: 77.2001 },
+    { name: 'Saket', lat: 28.5245, lng: 77.2066 },
+  ],
+  Hyderabad: [
+    { name: 'Secunderabad', lat: 17.4399, lng: 78.4983 },
+    { name: 'Banjara Hills', lat: 17.4156, lng: 78.4347 },
+    { name: 'Hitech City', lat: 17.4435, lng: 78.3772 },
+    { name: 'Gachibowli', lat: 17.4401, lng: 78.3489 },
+    { name: 'Kukatpally', lat: 17.4948, lng: 78.3996 },
+  ],
+  Chennai: [
+    { name: 'Mylapore', lat: 13.0368, lng: 80.2676 },
+    { name: 'T. Nagar', lat: 13.0418, lng: 80.2341 },
+    { name: 'Anna Nagar', lat: 13.085, lng: 80.2101 },
+    { name: 'Adyar', lat: 13.0012, lng: 80.2565 },
+    { name: 'Velachery', lat: 12.9815, lng: 80.218 },
+  ],
+  Pune: [
+    { name: 'Koregaon Park', lat: 18.5362, lng: 73.894 },
+    { name: 'Viman Nagar', lat: 18.5679, lng: 73.9143 },
+    { name: 'Kothrud', lat: 18.5074, lng: 73.8077 },
+    { name: 'Baner', lat: 18.559, lng: 73.7868 },
+    { name: 'Hinjewadi', lat: 18.5913, lng: 73.7389 },
+  ],
+};
+
 export const KNOWN_CUISINES = [
   'Biryani',
   'Chinese',

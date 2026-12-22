@@ -56,7 +56,15 @@ describe('POST /api/eval/token accepts variations of the contract body', () => {
       city: 'Bengaluru',
       budget: 500,
     });
-    expect(profile).toEqual({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
+    expect(profile).toEqual({
+      diet: 'veg',
+      allergens: ['peanut'],
+      city: 'Bengaluru',
+      address: null,
+      lat: null,
+      lng: null,
+      budget: 500,
+    });
   });
 
   it('allergens and diet in any case, with whitespace', async () => {
