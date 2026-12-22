@@ -110,6 +110,12 @@ export function createStubTurnModel(opts: StubTurnModelOptions): TurnModel {
   }
 
   return {
+    exportState: () => ({ lastOrderId: lastOrderId ?? null }),
+    importState: (state: unknown) => {
+      const id = (state as { lastOrderId?: unknown } | null)?.lastOrderId;
+      if (typeof id === 'string' && id.length <= 64) lastOrderId = id;
+    },
+
     async *run(ctx: TurnModelContext): AsyncIterable<AgentEvent> {
       const lastUser = [...ctx.messages].reverse().find((m) => m.role === 'user');
       const text = lastUser?.content ?? '';

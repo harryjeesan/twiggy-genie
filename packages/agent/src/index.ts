@@ -33,8 +33,14 @@ export {
   type CallToolJson,
   type ProfileMcpConnection,
 } from './mcp-client';
-export { createGenieAgent, type GenieAgent, type GenieAgentOptions } from './agent';
-export { createLlmTurnModel, type LlmTurnModel } from './llm-turn-model';
+export {
+  createGenieAgent,
+  SESSION_LIMIT_MESSAGE,
+  type GenieAgent,
+  type GenieAgentOptions,
+  type GenieAgentState,
+} from './agent';
+export { createLlmTurnModel, isTransientModelError, type LlmTurnModel } from './llm-turn-model';
 export {
   resolveMcpTarget,
   resolveRealMcpConnection,
@@ -48,6 +54,7 @@ export {
   resolveLanguageModel,
   resetModelCache,
   chooseModel,
+  chooseFallbackModelId,
   DEFAULT_ANTHROPIC_MODEL,
   DEFAULT_GOOGLE_MODEL,
   type ResolvedModel,

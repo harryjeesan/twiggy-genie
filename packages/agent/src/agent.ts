@@ -25,6 +25,7 @@ import type { AgentEvent, ChatTurnMessage, TurnModel } from './events';
 import { normalizeMcpTools, type GenieMcpSession } from './mcp-client';
 import type { Cart, UserProfile } from './types';
 import { suggestUsual, type RecentOrdersSource, type UsualSuggestion } from './memory';
+import { z } from 'zod';
 
 export interface GenieAgentOptions {
   profile: UserProfile;
@@ -33,6 +34,8 @@ export interface GenieAgentOptions {
   /** Override the resolved turn model (tests / evals can inject a scripted one). */
   turnModel?: TurnModel;
   maxToolSteps?: number;
+  /** User messages allowed in this conversation (default from `GENIE_MAX_USER_MESSAGES`, 50). */
+  maxUserMessages?: number;
   /** G2 memory source (e.g. `createHttpRecentOrdersSource`). Optional; absent or failing means "no memory". */
   recentOrders?: RecentOrdersSource;
 }
@@ -47,8 +50,46 @@ export interface GenieAgent {
   getSessionGreeting(): Promise<UsualSuggestion | undefined>;
   /** Read-only introspection for the UI/evals, e.g. "has a preview been shown?". */
   readonly gateState: Readonly<ConfirmationGateState>;
+  /** JSON-safe snapshot of the whole conversation, so any process can continue it. */
+  getState(): GenieAgentState;
+  /** Restores a `getState()` snapshot. Returns false (and changes nothing) if it doesn't validate. */
+  setState(state: unknown): boolean;
   close(): Promise<void>;
 }
+
+/** Text history kept in the state (the LLM transcript has its own cap). */
+const MAX_HISTORY_MESSAGES = 80;
+
+const GenieAgentStateSchema = z.object({
+  v: z.literal(1),
+  history: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) }))
+    .max(MAX_HISTORY_MESSAGES),
+  gate: z.object({
+    userTurn: z.number().int().nonnegative(),
+    lastPreview: z
+      .object({
+        confirmationId: z.string().max(128),
+        shownAt: z.number(),
+        shownAtTurn: z.number().int(),
+      })
+      .optional(),
+    lastUserMessage: z.string().max(20_000).optional(),
+    awaitingHighValueAck: z
+      .object({ confirmationId: z.string().max(128), atTurn: z.number().int() })
+      .optional(),
+  }),
+  turnCounter: z.object({ clarificationsAskedThisRequest: z.number().int().nonnegative() }),
+  awaitingClarificationAnswer: z.boolean(),
+  userMessages: z.number().int().nonnegative(),
+  model: z.unknown().optional(),
+});
+
+export type GenieAgentState = z.infer<typeof GenieAgentStateSchema>;
+
+export const SESSION_LIMIT_MESSAGE =
+  'This chat has reached its message limit. Start a new chat (log out and back in) to keep ordering.';
+const EMPTY_TURN_MESSAGE = "I've done that. Is there anything else you'd like?";
 
 function systemPrompt(
   profile: UserProfile,
@@ -85,7 +126,13 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
   /** True when the previous assistant turn was a clarifying question: the next user message answers it. */
   let awaitingClarificationAnswer = false;
   const history: ChatTurnMessage[] = [];
-  const maxToolSteps = opts.maxToolSteps ?? getAgentConfig().maxToolSteps;
+  let userMessages = 0;
+  const config = getAgentConfig();
+  const maxToolSteps = opts.maxToolSteps ?? config.maxToolSteps;
+  const maxUserMessages = opts.maxUserMessages ?? config.maxUserMessages;
+  /** Model state from `setState` that arrived before the turn model was resolved. */
+  let pendingModelState: unknown;
+  let resolvedTurnModel: TurnModel | undefined;
   // Idempotent: sessions from `connectToMcpServer` are already normalized,
   // this just guarantees no raw MCP envelope ever reaches the gate or the UI.
   const baseTools = normalizeMcpTools(opts.mcpSession.tools);
@@ -107,7 +154,7 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
   async function resolveTurnModel(): Promise<TurnModel> {
     if (opts.turnModel) return opts.turnModel;
     const resolved = await resolveLanguageModel();
-    if (resolved) return createLlmTurnModel(resolved.model);
+    if (resolved) return createLlmTurnModel(resolved.model, { fallback: resolved.fallback });
     return createStubTurnModel({
       callTool: opts.mcpSession.callTool,
       getProfile: () => opts.profile,
@@ -125,6 +172,12 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
   }
 
   async function* sendMessage(text: string): AsyncIterable<AgentEvent> {
+    if (userMessages >= maxUserMessages) {
+      yield { type: 'text-delta', text: SESSION_LIMIT_MESSAGE };
+      yield { type: 'done' };
+      return;
+    }
+    userMessages++;
     // A reply to our clarifying question continues the SAME request, so the
     // one-clarification cap must not reset (otherwise a vague answer gets
     // asked again forever).
@@ -136,13 +189,13 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
     const availableTools = buildAvailableTools(baseTools, gateState);
     const clarificationsLeft = canAskClarifyingQuestion(turnCounterState) ? 1 : 0;
 
-    if (!turnModelPromise) turnModelPromise = resolveTurnModel();
-    const turnModel = await turnModelPromise;
+    const turnModel = await getTurnModel();
     const usual = await getUsual();
 
     let assistantText = '';
     let calledAnyTool = false;
     let markedClarification = false;
+    let sawError = false;
     try {
       for await (const event of turnModel.run({
         systemPrompt: systemPrompt(opts.profile, clarificationsLeft, usual),
@@ -156,6 +209,12 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
           markedClarification = true;
         }
         if (event.type === 'tool-call') calledAnyTool = true;
+        if (event.type === 'error') sawError = true;
+        // Never end a successful turn in silence.
+        if (event.type === 'done' && !assistantText.trim() && !sawError) {
+          assistantText = EMPTY_TURN_MESSAGE;
+          yield { type: 'text-delta', text: EMPTY_TURN_MESSAGE };
+        }
         // Gate state (preview shown, order placed, high-value ack requested)
         // is updated inside the gated tools themselves (withConfirmationGate)
         // for the LLM path, and by the stub model for the stub path, so it is
@@ -164,6 +223,8 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
       }
     } finally {
       if (assistantText) history.push({ role: 'assistant', content: assistantText });
+      if (history.length > MAX_HISTORY_MESSAGES)
+        history.splice(0, history.length - MAX_HISTORY_MESSAGES);
       // Real-LLM path doesn't emit meta events: a tool-less turn ending in a
       // question is a clarifying question, and counts against the cap.
       if (
@@ -178,8 +239,56 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
     }
   }
 
+  async function getTurnModel(): Promise<TurnModel> {
+    if (!turnModelPromise) {
+      turnModelPromise = resolveTurnModel().then((m) => {
+        resolvedTurnModel = m;
+        if (pendingModelState !== undefined) {
+          m.importState?.(pendingModelState);
+          pendingModelState = undefined;
+        }
+        return m;
+      });
+    }
+    return turnModelPromise;
+  }
+
+  function getState(): GenieAgentState {
+    return structuredClone({
+      v: 1 as const,
+      history,
+      gate: gateState,
+      turnCounter: turnCounterState,
+      awaitingClarificationAnswer,
+      userMessages,
+      model: resolvedTurnModel ? resolvedTurnModel.exportState?.() : pendingModelState,
+    });
+  }
+
+  function setState(raw: unknown): boolean {
+    const parsed = GenieAgentStateSchema.safeParse(raw);
+    if (!parsed.success) return false;
+    const s = parsed.data;
+    history.length = 0;
+    history.push(...s.history);
+    // Mutate in place: the stub turn model holds references to these objects.
+    for (const k of Object.keys(gateState))
+      delete (gateState as unknown as Record<string, unknown>)[k];
+    Object.assign(gateState, s.gate);
+    Object.assign(turnCounterState, s.turnCounter);
+    awaitingClarificationAnswer = s.awaitingClarificationAnswer;
+    userMessages = s.userMessages;
+    if (s.model !== undefined) {
+      if (resolvedTurnModel) resolvedTurnModel.importState?.(s.model);
+      else pendingModelState = s.model;
+    }
+    return true;
+  }
+
   return {
     gateState,
+    getState,
+    setState,
     getHistory: () => [...history],
     getCart: async () => {
       const result = await opts.mcpSession.callTool('view_cart');

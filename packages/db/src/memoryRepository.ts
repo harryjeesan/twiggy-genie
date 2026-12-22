@@ -38,6 +38,7 @@ export class MemoryRepository implements Repository {
   private users = new Map<string, User>();
   private usersByEmail = new Map<string, string>();
   private profiles = new Map<string, Profile>();
+  private chatStates = new Map<string, { userId: string; state: unknown }>();
   private tokens = new Map<string, ApiToken>();
   private tokensByHash = new Map<string, string>();
 
@@ -135,6 +136,18 @@ export class MemoryRepository implements Repository {
 
   async getProfile(userId: string): Promise<Profile | null> {
     return this.profiles.get(userId) ?? null;
+  }
+
+  async getChatState(userId: string, sessionId: string): Promise<unknown | null> {
+    const row = this.chatStates.get(sessionId);
+    return row && row.userId === userId ? structuredClone(row.state) : null;
+  }
+
+  async saveChatState(userId: string, sessionId: string, state: unknown): Promise<boolean> {
+    const row = this.chatStates.get(sessionId);
+    if (row && row.userId !== userId) return false;
+    this.chatStates.set(sessionId, { userId, state: structuredClone(state) });
+    return true;
   }
 
   async createToken(input: {

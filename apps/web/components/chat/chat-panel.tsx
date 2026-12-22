@@ -129,6 +129,14 @@ export const ChatPanel = forwardRef<
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text }),
       });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        updateAssistant((m) => ({
+          ...m,
+          text: data.error ?? 'Something went wrong on our side. Please try again.',
+        }));
+        return;
+      }
       if (!res.body) throw new Error('no response body');
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -257,6 +265,7 @@ export const ChatPanel = forwardRef<
         <input
           className="flex-1 rounded-[var(--radius)] border border-border bg-muted px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/50"
           placeholder="order me something spicy under ₹400..."
+          maxLength={2000}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={busy}

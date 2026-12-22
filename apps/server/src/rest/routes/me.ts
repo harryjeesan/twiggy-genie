@@ -118,6 +118,45 @@ meRouter.put('/profile', async (c) => {
   });
 });
 
+/**
+ * Genie's per-browser-session chat state (transcript and confirmation-gate state), so any web
+ * instance can continue a conversation. Opaque JSON to the server, scoped to the caller: one
+ * user can neither read nor overwrite another's session. Not a safety boundary — the confirmation
+ * id rules in packages/domain are enforced regardless of what this state says.
+ */
+const CHAT_SESSION_ID = /^[A-Za-z0-9-]{8,64}$/;
+const MAX_CHAT_STATE_BYTES = 256 * 1024;
+
+meRouter.get('/chat-sessions/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!CHAT_SESSION_ID.test(id))
+    return c.json({ code: 'INVALID_INPUT', message: 'Bad session id.' }, 400);
+  const state = await createRepository().getChatState(c.get('authedUser').userId, id);
+  if (state == null) return c.json({ code: 'NOT_FOUND', message: 'No saved chat state.' }, 404);
+  return c.json({ state });
+});
+
+meRouter.put('/chat-sessions/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!CHAT_SESSION_ID.test(id))
+    return c.json({ code: 'INVALID_INPUT', message: 'Bad session id.' }, 400);
+  const raw = await c.req.text();
+  if (raw.length > MAX_CHAT_STATE_BYTES)
+    return c.json({ code: 'INVALID_INPUT', message: 'Chat state too large.' }, 413);
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return c.json({ code: 'INVALID_INPUT', message: 'Body must be JSON.' }, 400);
+  }
+  const state = (body as { state?: unknown } | null)?.state;
+  if (typeof state !== 'object' || state === null)
+    return c.json({ code: 'INVALID_INPUT', message: 'Body must be {"state": {...}}.' }, 400);
+  const ok = await createRepository().saveChatState(c.get('authedUser').userId, id, state);
+  if (!ok) return c.json({ code: 'NOT_FOUND', message: 'No such chat session.' }, 404);
+  return c.body(null, 204);
+});
+
 /** Mints an additional opaque bearer token for the authenticated user (e.g. for MCP). */
 meRouter.post('/tokens', async (c) => {
   const user = c.get('authedUser');

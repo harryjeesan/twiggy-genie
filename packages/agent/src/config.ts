@@ -21,6 +21,8 @@ export interface AgentConfig {
   simSpeed: number;
   /** Max tool-calling steps per agent turn, safety valve against loops. */
   maxToolSteps: number;
+  /** User messages allowed per chat session (caps LLM spend per conversation). */
+  maxUserMessages: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -122,5 +124,6 @@ export function getAgentConfig(env: Env = process.env): AgentConfig {
   return {
     simSpeed: Number(read(env, 'SIM_SPEED') ?? '30'),
     maxToolSteps: Number(read(env, 'AGENT_MAX_TOOL_STEPS') ?? '8'),
+    maxUserMessages: Number(read(env, 'GENIE_MAX_USER_MESSAGES') ?? '50'),
   };
 }

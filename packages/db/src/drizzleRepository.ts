@@ -165,6 +165,29 @@ export class DrizzleRepository implements Repository {
     return (row as unknown as Profile) ?? null;
   }
 
+  async getChatState(userId: string, sessionId: string): Promise<unknown | null> {
+    const [row] = await this.db
+      .select({ userId: schema.chatSessions.userId, state: schema.chatSessions.state })
+      .from(schema.chatSessions)
+      .where(eq(schema.chatSessions.id, sessionId))
+      .limit(1);
+    return row && row.userId === userId ? (row.state ?? null) : null;
+  }
+
+  async saveChatState(userId: string, sessionId: string, state: unknown): Promise<boolean> {
+    // Insert, or update only when the existing row belongs to this user.
+    const rows = await this.db
+      .insert(schema.chatSessions)
+      .values({ id: sessionId, userId, state })
+      .onConflictDoUpdate({
+        target: schema.chatSessions.id,
+        set: { state, updatedAt: new Date() },
+        setWhere: eq(schema.chatSessions.userId, userId),
+      })
+      .returning({ id: schema.chatSessions.id });
+    return rows.length > 0;
+  }
+
   async createToken(input: {
     userId: string;
     tokenHash: string;

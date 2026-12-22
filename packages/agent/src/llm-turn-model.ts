@@ -18,6 +18,14 @@
  * so the model can still see dish ids and the previewed `confirmation_id` on
  * the user's "yes" turn. Tool outputs from older turns are compacted to keep
  * the prompt small. One instance per conversation (the agent creates one).
+ * `exportState`/`importState` carry that transcript between processes (the
+ * web app stores it with the chat session), capped at `MAX_TRANSCRIPT_TURNS`.
+ *
+ * Reliability:
+ *   - Fallback: if the primary model is overloaded or rate limited (503/429)
+ *     before anything was streamed, the turn is retried once on `fallback`.
+ *   - Always reply: if the step limit ends the turn right after tool results
+ *     (no closing text), one more call with tools disabled writes the reply.
  */
 import { streamText, stepCountIs, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import type { AgentEvent, TurnModel, TurnModelContext } from './events';
@@ -28,6 +36,24 @@ import { ConfirmationGateBlockedError } from './policy/confirmation-gate';
 const KEEP_FULL_TOOL_OUTPUT_TURNS = 2;
 /** Max characters kept from a compacted tool output. */
 const COMPACT_TOOL_OUTPUT_CHARS = 600;
+/** User turns kept in the transcript; older ones are dropped (the agent's text history remains). */
+const MAX_TRANSCRIPT_TURNS = 20;
+
+export interface LlmTurnModelOptions {
+  /** Backup model for overload / rate-limit errors (see `model.ts`). */
+  fallback?: LanguageModel;
+}
+
+/** Overload, unavailable, or rate limited: worth one retry on the backup model. */
+export function isTransientModelError(error: unknown): boolean {
+  const e = error as { statusCode?: unknown; status?: unknown; message?: unknown } | undefined;
+  const status = Number(e?.statusCode ?? e?.status);
+  if (status === 429 || status === 503 || status === 529 || status === 502) return true;
+  const msg = String(e?.message ?? error ?? '').toLowerCase();
+  return /overloaded|high demand|unavailable|rate limit|resource exhausted|resource_exhausted|quota|\b(429|503|529)\b/.test(
+    msg,
+  );
+}
 
 export interface LlmTurnModel extends TurnModel {
   /** The model-facing transcript (user, assistant and tool messages). Read-only snapshot. */
@@ -63,6 +89,31 @@ function compactOutput(output: unknown): unknown {
   };
 }
 
+/** Drops the oldest user turns (with their tool calls and results) beyond `MAX_TRANSCRIPT_TURNS`. */
+function trimTranscript(transcript: ModelMessage[]): void {
+  const userIdx: number[] = [];
+  transcript.forEach((m, i) => {
+    if (m.role === 'user') userIdx.push(i);
+  });
+  if (userIdx.length <= MAX_TRANSCRIPT_TURNS) return;
+  transcript.splice(0, userIdx[userIdx.length - MAX_TRANSCRIPT_TURNS]!);
+}
+
+const ROLES = new Set(['user', 'assistant', 'tool', 'system']);
+function isModelMessageArray(value: unknown): value is ModelMessage[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (m) =>
+        m !== null &&
+        typeof m === 'object' &&
+        ROLES.has((m as { role?: unknown }).role as string) &&
+        (typeof (m as { content?: unknown }).content === 'string' ||
+          Array.isArray((m as { content?: unknown }).content)),
+    )
+  );
+}
+
 /** Compacts tool-result outputs in all but the last `KEEP_FULL_TOOL_OUTPUT_TURNS` user turns. */
 function compactTranscript(transcript: ModelMessage[]): void {
   let userTurnsSeen = 0;
@@ -81,11 +132,124 @@ function compactTranscript(transcript: ModelMessage[]): void {
   }
 }
 
-export function createLlmTurnModel(model: LanguageModel): LlmTurnModel {
+export function createLlmTurnModel(
+  model: LanguageModel,
+  options: LlmTurnModelOptions = {},
+): LlmTurnModel {
   const transcript: ModelMessage[] = [];
+  const models = options.fallback ? [model, options.fallback] : [model];
+
+  /** One streamText call, adapted to AgentEvents. Throws `TransientBeforeOutput` to request a fallback. */
+  async function* streamOnce(
+    ctx: TurnModelContext,
+    m: LanguageModel,
+    canFallback: boolean,
+    state: { emitted: boolean; textSinceTools: string; calledTool: boolean },
+    extra?: { toolsOff: boolean },
+  ): AsyncGenerator<AgentEvent, ModelMessage[] | undefined> {
+    const result = streamText({
+      model: m,
+      system: extra?.toolsOff
+        ? `${ctx.systemPrompt}\n\nYou have finished using tools for this message. Now reply to the user in plain text: summarise what you found or did and what they should do next. Do not call any tools.`
+        : ctx.systemPrompt,
+      messages: [...transcript],
+      tools: ctx.tools as ToolSet,
+      ...(extra?.toolsOff
+        ? { toolChoice: 'none' as const }
+        : { stopWhen: stepCountIs(ctx.maxSteps) }),
+      maxRetries: canFallback ? 1 : 2,
+    });
+
+    const callStartedAt = new Map<string, number>();
+    for await (const part of result.fullStream) {
+      const p = part as Record<string, unknown>;
+      switch (p.type) {
+        case 'text-delta': {
+          const text = (p.text as string | undefined) ?? (p.textDelta as string | undefined);
+          if (text) {
+            state.emitted = true;
+            state.textSinceTools += text;
+            yield { type: 'text-delta', text };
+          }
+          break;
+        }
+        case 'tool-call': {
+          const id = (p.toolCallId as string) ?? crypto.randomUUID();
+          callStartedAt.set(id, Date.now());
+          state.emitted = true;
+          state.calledTool = true;
+          yield {
+            type: 'tool-call',
+            id,
+            name: (p.toolName as string) ?? 'unknown_tool',
+            args: (p.input as Record<string, unknown>) ?? (p.args as Record<string, unknown>) ?? {},
+          };
+          break;
+        }
+        case 'tool-result': {
+          const id = (p.toolCallId as string) ?? 'unknown';
+          const startedAt = callStartedAt.get(id);
+          state.textSinceTools = '';
+          yield {
+            type: 'tool-result',
+            id,
+            name: (p.toolName as string) ?? 'unknown_tool',
+            result: (p.output as unknown) ?? (p.result as unknown),
+            isError: false,
+            latencyMs: startedAt ? Date.now() - startedAt : 0,
+          };
+          break;
+        }
+        case 'tool-error': {
+          const id = (p.toolCallId as string) ?? 'unknown';
+          const startedAt = callStartedAt.get(id);
+          const name = (p.toolName as string) ?? 'unknown_tool';
+          const errorResult = toolErrorResult(p.error);
+          state.textSinceTools = '';
+          yield {
+            type: 'tool-result',
+            id,
+            name,
+            result: errorResult,
+            isError: true,
+            latencyMs: startedAt ? Date.now() - startedAt : 0,
+          };
+          if (errorResult.code === 'CONFIRMATION_GATE_BLOCKED') {
+            yield { type: 'meta', kind: 'gate-blocked', detail: errorResult.message };
+          } else if (name === 'place_order' && errorResult.code === 'HIGH_VALUE_ACK_REQUIRED') {
+            yield { type: 'meta', kind: 'high-value-ack-needed' };
+          }
+          break;
+        }
+        case 'error': {
+          if (canFallback && !state.emitted && isTransientModelError(p.error)) {
+            throw new TransientBeforeOutput(p.error);
+          }
+          yield {
+            type: 'error',
+            message: String((p.error as Error | undefined)?.message ?? p.error ?? 'unknown error'),
+          };
+          return undefined;
+        }
+        default:
+          break;
+      }
+    }
+    return await result.responseMessages;
+  }
 
   return {
     getTranscript: () => [...transcript],
+
+    exportState: () => ({ transcript: [...transcript] }),
+
+    importState: (state: unknown) => {
+      const t = (state as { transcript?: unknown } | null)?.transcript;
+      if (!isModelMessageArray(t)) return;
+      transcript.length = 0;
+      transcript.push(...t);
+      trimTranscript(transcript);
+    },
 
     async *run(ctx: TurnModelContext): AsyncIterable<AgentEvent> {
       // Seed from the agent's text history the first time (normally just the
@@ -97,90 +261,41 @@ export function createLlmTurnModel(model: LanguageModel): LlmTurnModel {
         if (last?.role === 'user') transcript.push({ role: 'user', content: last.content });
       }
 
-      const result = streamText({
-        model,
-        system: ctx.systemPrompt,
-        messages: [...transcript],
-        tools: ctx.tools as ToolSet,
-        stopWhen: stepCountIs(ctx.maxSteps),
-      });
-
-      const callStartedAt = new Map<string, number>();
-
+      const state = { emitted: false, textSinceTools: '', calledTool: false };
+      let active = model;
       try {
-        for await (const part of result.fullStream) {
-          const p = part as Record<string, unknown>;
-          switch (p.type) {
-            case 'text-delta': {
-              const text = (p.text as string | undefined) ?? (p.textDelta as string | undefined);
-              if (text) yield { type: 'text-delta', text };
-              break;
-            }
-            case 'tool-call': {
-              const id = (p.toolCallId as string) ?? crypto.randomUUID();
-              callStartedAt.set(id, Date.now());
-              yield {
-                type: 'tool-call',
-                id,
-                name: (p.toolName as string) ?? 'unknown_tool',
-                args:
-                  (p.input as Record<string, unknown>) ?? (p.args as Record<string, unknown>) ?? {},
-              };
-              break;
-            }
-            case 'tool-result': {
-              const id = (p.toolCallId as string) ?? 'unknown';
-              const startedAt = callStartedAt.get(id);
-              yield {
-                type: 'tool-result',
-                id,
-                name: (p.toolName as string) ?? 'unknown_tool',
-                result: (p.output as unknown) ?? (p.result as unknown),
-                isError: false,
-                latencyMs: startedAt ? Date.now() - startedAt : 0,
-              };
-              break;
-            }
-            case 'tool-error': {
-              const id = (p.toolCallId as string) ?? 'unknown';
-              const startedAt = callStartedAt.get(id);
-              const name = (p.toolName as string) ?? 'unknown_tool';
-              const errorResult = toolErrorResult(p.error);
-              yield {
-                type: 'tool-result',
-                id,
-                name,
-                result: errorResult,
-                isError: true,
-                latencyMs: startedAt ? Date.now() - startedAt : 0,
-              };
-              if (errorResult.code === 'CONFIRMATION_GATE_BLOCKED') {
-                yield { type: 'meta', kind: 'gate-blocked', detail: errorResult.message };
-              } else if (name === 'place_order' && errorResult.code === 'HIGH_VALUE_ACK_REQUIRED') {
-                yield { type: 'meta', kind: 'high-value-ack-needed' };
-              }
-              break;
-            }
-            case 'error': {
-              yield {
-                type: 'error',
-                message: String(
-                  (p.error as Error | undefined)?.message ?? p.error ?? 'unknown error',
-                ),
-              };
-              break;
-            }
-            default:
-              break;
+        let response: ModelMessage[] | undefined;
+        for (let i = 0; i < models.length; i++) {
+          active = models[i]!;
+          try {
+            response = yield* streamOnce(ctx, active, i < models.length - 1, state);
+            break;
+          } catch (err) {
+            if (err instanceof TransientBeforeOutput && i < models.length - 1) continue;
+            throw err instanceof TransientBeforeOutput ? err.original : err;
           }
         }
-        // Keep the whole turn (assistant text, tool calls, tool results) for the next turn.
-        transcript.push(...(await result.responseMessages));
-        compactTranscript(transcript);
+        if (response) {
+          // Keep the whole turn (assistant text, tool calls, tool results) for the next turn.
+          transcript.push(...response);
+          // The step limit can end a turn straight after tool results: make sure the user gets a reply.
+          if (state.calledTool && !state.textSinceTools.trim()) {
+            const closing = yield* streamOnce(ctx, active, false, state, { toolsOff: true });
+            if (closing) transcript.push(...closing);
+          }
+          compactTranscript(transcript);
+          trimTranscript(transcript);
+        }
       } catch (err) {
         yield { type: 'error', message: err instanceof Error ? err.message : String(err) };
       }
       yield { type: 'done' };
     },
   };
+}
+
+class TransientBeforeOutput extends Error {
+  constructor(readonly original: unknown) {
+    super('transient model error before any output');
+  }
 }

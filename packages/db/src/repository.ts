@@ -61,6 +61,11 @@ export interface Repository {
   upsertProfile(userId: string, input: Omit<Profile, 'userId' | 'updatedAt'>): Promise<Profile>;
   getProfile(userId: string): Promise<Profile | null>;
 
+  /** Genie chat state for one browser session. `null` when absent or owned by another user. */
+  getChatState(userId: string, sessionId: string): Promise<unknown | null>;
+  /** Stores it. Returns false (and stores nothing) when the session id belongs to another user. */
+  saveChatState(userId: string, sessionId: string, state: unknown): Promise<boolean>;
+
   createToken(input: {
     userId: string;
     tokenHash: string;
