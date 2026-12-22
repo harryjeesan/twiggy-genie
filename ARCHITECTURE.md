@@ -56,8 +56,9 @@ Fourteen tables (`packages/db/src/schema.ts`):
   (`R001`…`R120`, `D0001`…`D3000`).
 - **Commerce:** `carts`, `cart_items`, `order_previews`, `orders`, `order_events`.
 - **Audit:** `guardrail_events` records every blocked action and its rule.
-- **Chat:** `chat_sessions`, `chat_messages` (schema present; Genie currently keeps chat state
-  in the server process, see Limits).
+- **Chat:** `chat_sessions` holds each Genie conversation's state as JSON (text history, the
+  model's transcript with tool calls, confirmation-gate state, message count), owned by the
+  user. `chat_messages` is in the schema but unused.
 
 Every cart, preview and order row has a `user_id`, and every query filters by the user the
 token resolved to. No tool or endpoint accepts a `user_id` argument, so a caller cannot act as
@@ -166,6 +167,15 @@ AES-256-GCM-sealed session cookie).
   recognised as references to the current cart, not new searches.
 - **Preference memory:** at session start Genie reads the user's last orders and can offer
   "your usual from X?".
+- **Conversation state** is stored on the server (`GET/PUT /api/v1/me/chat-sessions/:id`)
+  after every turn and loaded before the next, so any serverless instance can continue a chat,
+  and a "yes" confirms the preview another instance showed.
+- **Reliability:** if the model is overloaded or rate limited before it has streamed anything,
+  the turn is retried once on a lighter backup model. If the tool-step limit ends a turn right
+  after tool results, one more call with tools disabled writes the reply, so a turn never ends
+  in silence.
+- **Cost limits:** 50 user messages per conversation (`GENIE_MAX_USER_MESSAGES`, kept in the
+  stored state) and a per-IP limit on chat turns (`GENIE_CHAT_PER_MINUTE`, default 20).
 - **Hinglish** requests are understood, and Genie replies in kind.
 
 ### How Genie decides to ask versus act
@@ -208,9 +218,14 @@ Two other runs changed the system itself:
 
 ## Deployment and CI/CD
 
-- **Hosting:** the server on Fly.io (Docker), Genie on Vercel, Postgres on Neon.
+- **Hosting:** everything on Vercel, deployed from GitHub. The server runs as a container
+  (`Dockerfile.vercel`, the same image as `apps/server/Dockerfile`) in one project, Genie
+  (`apps/web`) in another, and Postgres is Neon from the Vercel Marketplace. The server is
+  stateless: carts, previews, orders and chat state are all in Postgres, so scale-to-zero and
+  several instances are safe. `fly.toml` and the Fly jobs in `deploy`/`preview` are kept as an
+  alternative host; they skip without Fly secrets.
 - **Workflows:** `ci` (lint, typecheck, unit, integration, MCP traps, build, live smoke,
-  Playwright), `pr-title` (conventional commits), `security` (CodeQL, Gitleaks, `pnpm audit`),
+  the server container built and probed, Playwright), `pr-title` (conventional commits), `security` (CodeQL, Gitleaks, `pnpm audit`),
   `preview` (per-PR Neon branch, Fly app and Vercel preview), `eval` (nightly and on label),
   `release` (release-please) and `deploy`.
 - **Versioning:** conventional commits drive release-please. A merged release PR tags
@@ -219,8 +234,11 @@ Two other runs changed the system itself:
 
 ## Limits and trade-offs
 
-- Genie's conversation and confirmation-gate state live in the web server's memory, so it
-  assumes one instance. A restart loses open conversations (orders are safe in the database).
+- Chat state is saved after each turn with last-writer-wins, so two tabs sending at the same
+  moment in one conversation can overwrite each other's history (orders are unaffected: the
+  confirmation id is checked on the server).
+- The per-IP chat limit is per instance, so it bounds bursts rather than being global; the
+  per-conversation cap is the hard limit.
 - Addresses are not geocoded; delivery areas are a fixed list per city.
 - Bearer tokens do not expire yet. Revoked tokens are refused (`api_tokens.revoked_at`), but
   there is no revoke endpoint or UI yet.
