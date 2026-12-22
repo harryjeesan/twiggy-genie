@@ -226,6 +226,39 @@ describe('LLM turn reliability', () => {
     }
   });
 
+  it('lets the backup finish when the primary is overloaded mid-answer', async () => {
+    const overloadedMidAnswer = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(c) {
+            c.enqueue({ type: 'stream-start', warnings: [] });
+            c.enqueue({ type: 'text-start', id: 't1' });
+            c.enqueue({ type: 'text-delta', id: 't1', delta: 'Checking your profile. ' });
+            c.enqueue({
+              type: 'error',
+              error: new Error('This model is currently experiencing high demand.'),
+            });
+            c.close();
+          },
+        }) as never,
+      }),
+    });
+    const backup = createScriptedModel(() => ({ text: 'Here is a peanut-free pick.' }));
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await session(token),
+      turnModel: createLlmTurnModel(overloadedMidAnswer, { fallback: backup }),
+    });
+    try {
+      const events = await collect(agent.sendMessage('anything with peanuts'));
+      expect(events.some((e) => e.type === 'error')).toBe(false);
+      expect(text(events)).toBe('Checking your profile. Here is a peanut-free pick.');
+    } finally {
+      await agent.close();
+    }
+  });
+
   it('classifies transient errors', () => {
     expect(isTransientModelError({ statusCode: 503 })).toBe(true);
     expect(isTransientModelError({ statusCode: 429 })).toBe(true);
