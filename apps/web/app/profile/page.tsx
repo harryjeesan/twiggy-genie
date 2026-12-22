@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ALLERGEN_VALUES, DIET_VALUES, KNOWN_CITIES } from '@twiggy/schemas';
+import { ALLERGEN_VALUES, CITY_AREAS, DIET_VALUES, KNOWN_CITIES } from '@twiggy/schemas';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FormAlert } from '@/components/ui/input';
 import { ProfileForm } from '@/components/profile/profile-form';
@@ -74,12 +74,16 @@ export default async function ProfilePage({
                 diet: res.data.diet,
                 allergens: res.data.allergens,
                 city: res.data.city,
+                address: res.data.address ?? '',
+                lat: res.data.lat ?? null,
+                lng: res.data.lng ?? null,
                 // A missing budget reads back as a very large "no limit" value; start new profiles at ₹500.
                 budget: isWelcome ? null : (res.data.budget ?? null),
               }}
               diets={DIET_VALUES}
               allergens={ALLERGEN_VALUES}
               cities={KNOWN_CITIES}
+              areas={CITY_AREAS}
               welcome={isWelcome}
             />
           ) : (

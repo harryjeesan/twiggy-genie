@@ -28,7 +28,15 @@ export async function PUT(request: NextRequest) {
   const res = await callTwiggyApi<ApiProfile>('/me/profile', {
     method: 'PUT',
     token,
-    body: { diet: body.diet, allergens: body.allergens, city: body.city, budget: body.budget },
+    body: {
+      diet: body.diet,
+      allergens: body.allergens,
+      city: body.city,
+      address: body.address,
+      lat: body.lat,
+      lng: body.lng,
+      budget: body.budget,
+    },
   });
   if (!res.ok || !res.data) return jsonResponse({ error: res.error }, { status: res.status });
 

@@ -61,6 +61,7 @@ export {
   // known cities/cuisines
   KNOWN_CITIES,
   KNOWN_CUISINES,
+  CITY_AREAS,
 } from './primitives.js';
 export type {
   /** A validated restaurant id (`R001`..`R120`). */
