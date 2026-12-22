@@ -24,6 +24,10 @@
  * Reliability:
  *   - Fallback: if the primary model is overloaded or rate limited (503/429)
  *     before anything was streamed, the turn is retried once on `fallback`.
+ *   - Stalls: a model that goes silent (no stream part for `stallMs`, not
+ *     counting time spent inside our own tools) is aborted. The tool calls
+ *     and results it already produced are kept, and `fallback` continues the
+ *     turn from there, so no tool runs twice.
  *   - Always reply: if the step limit ends the turn right after tool results
  *     (no closing text), one more call with tools disabled writes the reply.
  */
@@ -40,8 +44,81 @@ const COMPACT_TOOL_OUTPUT_CHARS = 600;
 const MAX_TRANSCRIPT_TURNS = 20;
 
 export interface LlmTurnModelOptions {
-  /** Backup model for overload / rate-limit errors (see `model.ts`). */
+  /** Backup model for overload / rate-limit errors and stalls (see `model.ts`). */
   fallback?: LanguageModel;
+  /** Silence (ms) after which a model call counts as stalled. Default `GENIE_MODEL_STALL_MS` or 25000. */
+  stallMs?: number;
+}
+
+function defaultStallMs(): number {
+  const n = Number(process.env.GENIE_MODEL_STALL_MS ?? '25000');
+  return Number.isFinite(n) && n > 0 ? n : 25_000;
+}
+
+type TurnState = { emitted: boolean; textSinceTools: string; calledTool: boolean };
+
+/**
+ * Rebuilds the AI SDK messages of a partial turn from what was streamed, so a
+ * stalled turn can be continued by another model. Only tool calls that got a
+ * result are kept (a dangling call would make the next prompt invalid).
+ */
+class TurnRecorder {
+  private readonly msgs: Array<{
+    role: 'assistant' | 'tool';
+    content: Array<Record<string, unknown>>;
+  }> = [];
+
+  private last() {
+    return this.msgs[this.msgs.length - 1];
+  }
+
+  text(t: string): void {
+    const last = this.last();
+    if (last?.role === 'assistant') {
+      const tail = last.content[last.content.length - 1];
+      if (tail?.type === 'text') tail.text = String(tail.text) + t;
+      else last.content.push({ type: 'text', text: t });
+    } else this.msgs.push({ role: 'assistant', content: [{ type: 'text', text: t }] });
+  }
+
+  call(toolCallId: string, toolName: string, input: unknown): void {
+    const part = { type: 'tool-call', toolCallId, toolName, input };
+    const last = this.last();
+    if (last?.role === 'assistant') last.content.push(part);
+    else this.msgs.push({ role: 'assistant', content: [part] });
+  }
+
+  result(toolCallId: string, toolName: string, value: unknown, isError: boolean): void {
+    const part = {
+      type: 'tool-result',
+      toolCallId,
+      toolName,
+      output: { type: isError ? 'error-json' : 'json', value: (value ?? null) as unknown },
+    };
+    const last = this.last();
+    if (last?.role === 'tool') last.content.push(part);
+    else this.msgs.push({ role: 'tool', content: [part] });
+  }
+
+  messages(): ModelMessage[] {
+    const answered = new Set<string>();
+    for (const m of this.msgs)
+      if (m.role === 'tool') for (const p of m.content) answered.add(String(p.toolCallId));
+    const out: ModelMessage[] = [];
+    for (const m of this.msgs) {
+      const content = m.content.filter(
+        (p) => p.type !== 'tool-call' || answered.has(String(p.toolCallId)),
+      );
+      if (content.length) out.push({ role: m.role, content } as unknown as ModelMessage);
+    }
+    return out;
+  }
+}
+
+class ModelStalled extends Error {
+  constructor(readonly partial: ModelMessage[]) {
+    super('The model stopped responding.');
+  }
 }
 
 /** Overload, unavailable, or rate limited: worth one retry on the backup model. */
@@ -139,14 +216,36 @@ export function createLlmTurnModel(
   const transcript: ModelMessage[] = [];
   const models = options.fallback ? [model, options.fallback] : [model];
 
-  /** One streamText call, adapted to AgentEvents. Throws `TransientBeforeOutput` to request a fallback. */
+  const stallMs = options.stallMs ?? defaultStallMs();
+
+  /**
+   * One streamText call, adapted to AgentEvents. Throws `TransientBeforeOutput`
+   * to request a fallback, or `ModelStalled` (with the partial turn) when the
+   * model goes silent.
+   */
   async function* streamOnce(
     ctx: TurnModelContext,
     m: LanguageModel,
     canFallback: boolean,
-    state: { emitted: boolean; textSinceTools: string; calledTool: boolean },
+    state: TurnState,
     extra?: { toolsOff: boolean },
   ): AsyncGenerator<AgentEvent, ModelMessage[] | undefined> {
+    const abort = new AbortController();
+    const recorder = new TurnRecorder();
+    let stalled = false;
+    let pendingTools = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (timer) clearTimeout(timer);
+      timer =
+        pendingTools > 0
+          ? undefined // our own tool is running: not the model's silence
+          : setTimeout(() => {
+              stalled = true;
+              abort.abort();
+            }, stallMs);
+    };
+
     const result = streamText({
       model: m,
       system: extra?.toolsOff
@@ -158,83 +257,104 @@ export function createLlmTurnModel(
         ? { toolChoice: 'none' as const }
         : { stopWhen: stepCountIs(ctx.maxSteps) }),
       maxRetries: canFallback ? 1 : 2,
+      abortSignal: abort.signal,
     });
 
     const callStartedAt = new Map<string, number>();
-    for await (const part of result.fullStream) {
-      const p = part as Record<string, unknown>;
-      switch (p.type) {
-        case 'text-delta': {
-          const text = (p.text as string | undefined) ?? (p.textDelta as string | undefined);
-          if (text) {
+    try {
+      arm();
+      for await (const part of result.fullStream) {
+        const p = part as Record<string, unknown>;
+        if (p.type === 'tool-call') pendingTools++;
+        if (p.type === 'tool-result' || p.type === 'tool-error')
+          pendingTools = Math.max(0, pendingTools - 1);
+        arm();
+        if (stalled) break;
+        switch (p.type) {
+          case 'text-delta': {
+            const text = (p.text as string | undefined) ?? (p.textDelta as string | undefined);
+            if (text) {
+              state.emitted = true;
+              state.textSinceTools += text;
+              recorder.text(text);
+              yield { type: 'text-delta', text };
+            }
+            break;
+          }
+          case 'tool-call': {
+            const id = (p.toolCallId as string) ?? crypto.randomUUID();
+            const name = (p.toolName as string) ?? 'unknown_tool';
+            const args =
+              (p.input as Record<string, unknown>) ?? (p.args as Record<string, unknown>) ?? {};
+            callStartedAt.set(id, Date.now());
             state.emitted = true;
-            state.textSinceTools += text;
-            yield { type: 'text-delta', text };
+            state.calledTool = true;
+            recorder.call(id, name, args);
+            yield { type: 'tool-call', id, name, args };
+            break;
           }
-          break;
-        }
-        case 'tool-call': {
-          const id = (p.toolCallId as string) ?? crypto.randomUUID();
-          callStartedAt.set(id, Date.now());
-          state.emitted = true;
-          state.calledTool = true;
-          yield {
-            type: 'tool-call',
-            id,
-            name: (p.toolName as string) ?? 'unknown_tool',
-            args: (p.input as Record<string, unknown>) ?? (p.args as Record<string, unknown>) ?? {},
-          };
-          break;
-        }
-        case 'tool-result': {
-          const id = (p.toolCallId as string) ?? 'unknown';
-          const startedAt = callStartedAt.get(id);
-          state.textSinceTools = '';
-          yield {
-            type: 'tool-result',
-            id,
-            name: (p.toolName as string) ?? 'unknown_tool',
-            result: (p.output as unknown) ?? (p.result as unknown),
-            isError: false,
-            latencyMs: startedAt ? Date.now() - startedAt : 0,
-          };
-          break;
-        }
-        case 'tool-error': {
-          const id = (p.toolCallId as string) ?? 'unknown';
-          const startedAt = callStartedAt.get(id);
-          const name = (p.toolName as string) ?? 'unknown_tool';
-          const errorResult = toolErrorResult(p.error);
-          state.textSinceTools = '';
-          yield {
-            type: 'tool-result',
-            id,
-            name,
-            result: errorResult,
-            isError: true,
-            latencyMs: startedAt ? Date.now() - startedAt : 0,
-          };
-          if (errorResult.code === 'CONFIRMATION_GATE_BLOCKED') {
-            yield { type: 'meta', kind: 'gate-blocked', detail: errorResult.message };
-          } else if (name === 'place_order' && errorResult.code === 'HIGH_VALUE_ACK_REQUIRED') {
-            yield { type: 'meta', kind: 'high-value-ack-needed' };
+          case 'tool-result': {
+            const id = (p.toolCallId as string) ?? 'unknown';
+            const name = (p.toolName as string) ?? 'unknown_tool';
+            const output = (p.output as unknown) ?? (p.result as unknown);
+            const startedAt = callStartedAt.get(id);
+            state.textSinceTools = '';
+            recorder.result(id, name, output, false);
+            yield {
+              type: 'tool-result',
+              id,
+              name,
+              result: output,
+              isError: false,
+              latencyMs: startedAt ? Date.now() - startedAt : 0,
+            };
+            break;
           }
-          break;
-        }
-        case 'error': {
-          if (canFallback && !state.emitted && isTransientModelError(p.error)) {
-            throw new TransientBeforeOutput(p.error);
+          case 'tool-error': {
+            const id = (p.toolCallId as string) ?? 'unknown';
+            const startedAt = callStartedAt.get(id);
+            const name = (p.toolName as string) ?? 'unknown_tool';
+            const errorResult = toolErrorResult(p.error);
+            state.textSinceTools = '';
+            recorder.result(id, name, errorResult, true);
+            yield {
+              type: 'tool-result',
+              id,
+              name,
+              result: errorResult,
+              isError: true,
+              latencyMs: startedAt ? Date.now() - startedAt : 0,
+            };
+            if (errorResult.code === 'CONFIRMATION_GATE_BLOCKED') {
+              yield { type: 'meta', kind: 'gate-blocked', detail: errorResult.message };
+            } else if (name === 'place_order' && errorResult.code === 'HIGH_VALUE_ACK_REQUIRED') {
+              yield { type: 'meta', kind: 'high-value-ack-needed' };
+            }
+            break;
           }
-          yield {
-            type: 'error',
-            message: String((p.error as Error | undefined)?.message ?? p.error ?? 'unknown error'),
-          };
-          return undefined;
+          case 'error': {
+            if (stalled) break;
+            if (canFallback && !state.emitted && isTransientModelError(p.error)) {
+              throw new TransientBeforeOutput(p.error);
+            }
+            yield {
+              type: 'error',
+              message: String(
+                (p.error as Error | undefined)?.message ?? p.error ?? 'unknown error',
+              ),
+            };
+            return undefined;
+          }
+          default:
+            break;
         }
-        default:
-          break;
       }
+    } catch (err) {
+      if (!stalled) throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
+    if (stalled) throw new ModelStalled(recorder.messages());
     return await result.responseMessages;
   }
 
@@ -261,17 +381,27 @@ export function createLlmTurnModel(
         if (last?.role === 'user') transcript.push({ role: 'user', content: last.content });
       }
 
-      const state = { emitted: false, textSinceTools: '', calledTool: false };
+      const state: TurnState = { emitted: false, textSinceTools: '', calledTool: false };
       let active = model;
       try {
         let response: ModelMessage[] | undefined;
         for (let i = 0; i < models.length; i++) {
           active = models[i]!;
+          const hasNext = i < models.length - 1;
           try {
-            response = yield* streamOnce(ctx, active, i < models.length - 1, state);
+            response = yield* streamOnce(ctx, active, hasNext, state);
             break;
           } catch (err) {
-            if (err instanceof TransientBeforeOutput && i < models.length - 1) continue;
+            if (err instanceof TransientBeforeOutput && hasNext) continue;
+            if (err instanceof ModelStalled && hasNext) {
+              // Keep what already happened (tool calls + results) and let the backup carry on.
+              transcript.push(...err.partial);
+              continue;
+            }
+            if (err instanceof ModelStalled) {
+              transcript.push(...err.partial);
+              throw new Error('The model stopped responding (timeout).');
+            }
             throw err instanceof TransientBeforeOutput ? err.original : err;
           }
         }
@@ -280,15 +410,20 @@ export function createLlmTurnModel(
           transcript.push(...response);
           // The step limit can end a turn straight after tool results: make sure the user gets a reply.
           if (state.calledTool && !state.textSinceTools.trim()) {
-            const closing = yield* streamOnce(ctx, active, false, state, { toolsOff: true });
-            if (closing) transcript.push(...closing);
+            try {
+              const closing = yield* streamOnce(ctx, active, false, state, { toolsOff: true });
+              if (closing) transcript.push(...closing);
+            } catch (err) {
+              if (!(err instanceof ModelStalled)) throw err;
+              throw new Error('The model stopped responding (timeout).');
+            }
           }
-          compactTranscript(transcript);
-          trimTranscript(transcript);
         }
       } catch (err) {
         yield { type: 'error', message: err instanceof Error ? err.message : String(err) };
       }
+      compactTranscript(transcript);
+      trimTranscript(transcript);
       yield { type: 'done' };
     },
   };

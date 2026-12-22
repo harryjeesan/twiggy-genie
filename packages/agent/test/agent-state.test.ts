@@ -155,6 +155,77 @@ describe('LLM turn reliability', () => {
     }
   });
 
+  it('continues on the backup when the primary goes silent after a tool call, without re-running it', async () => {
+    let primaryCalls = 0;
+    const scripted = createScriptedModel(() => ({
+      calls: [{ name: 'search_restaurants', input: { city: veg.city } }],
+    }));
+    const stallsOnSecondStep = new MockLanguageModelV4({
+      doStream: async (options) => {
+        primaryCalls++;
+        if (primaryCalls === 1) return scripted.doStream(options);
+        // Second step: accept the request, then never send anything.
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              options.abortSignal?.addEventListener('abort', () =>
+                controller.error(new Error('aborted')),
+              );
+            },
+          }) as never,
+        };
+      },
+    });
+    const backup = createScriptedModel((v) =>
+      v.turnResults.length
+        ? { text: 'Here are a few veg places open now.' }
+        : { calls: [{ name: 'search_restaurants', input: { city: veg.city } }] },
+    );
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await session(token),
+      turnModel: createLlmTurnModel(stallsOnSecondStep, { fallback: backup, stallMs: 300 }),
+      maxToolSteps: 6,
+    });
+    try {
+      const events = await collect(agent.sendMessage('veg lunch?'));
+      expect(events.some((e) => e.type === 'error')).toBe(false);
+      expect(events.filter((e) => e.type === 'tool-call')).toHaveLength(1);
+      expect(text(events)).toBe('Here are a few veg places open now.');
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it('reports an error (not a hang) when a model without a backup goes silent', async () => {
+    const silent = new MockLanguageModelV4({
+      doStream: async (options) => ({
+        stream: new ReadableStream({
+          start(controller) {
+            options.abortSignal?.addEventListener('abort', () =>
+              controller.error(new Error('aborted')),
+            );
+          },
+        }) as never,
+      }),
+    });
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await session(token),
+      turnModel: createLlmTurnModel(silent, { stallMs: 200 }),
+    });
+    try {
+      const events = await collect(agent.sendMessage('hi'));
+      expect(events.some((e) => e.type === 'error' && /stopped responding/.test(e.message))).toBe(
+        true,
+      );
+    } finally {
+      await agent.close();
+    }
+  });
+
   it('classifies transient errors', () => {
     expect(isTransientModelError({ statusCode: 503 })).toBe(true);
     expect(isTransientModelError({ statusCode: 429 })).toBe(true);
