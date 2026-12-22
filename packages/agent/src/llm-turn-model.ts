@@ -24,6 +24,7 @@
  * Reliability:
  *   - Fallback: if the primary model is overloaded or rate limited (503/429)
  *     before anything was streamed, the turn is retried once on `fallback`.
+ *   - Overload mid-answer is handled like a stall (below).
  *   - Stalls: a model that goes silent (no stream part for `stallMs`, not
  *     counting time spent inside our own tools) is aborted. The tool calls
  *     and results it already produced are kept, and `fallback` continues the
@@ -334,8 +335,10 @@ export function createLlmTurnModel(
           }
           case 'error': {
             if (stalled) break;
-            if (canFallback && !state.emitted && isTransientModelError(p.error)) {
-              throw new TransientBeforeOutput(p.error);
+            if (canFallback && isTransientModelError(p.error)) {
+              if (!state.emitted) throw new TransientBeforeOutput(p.error);
+              // Overloaded mid-answer: keep what's done and let the backup finish the turn.
+              throw new ModelStalled(recorder.messages());
             }
             yield {
               type: 'error',
