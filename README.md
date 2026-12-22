@@ -17,9 +17,8 @@ Every safety rule (allergens, diet, ₹2,000 second confirmation, closed restaur
 confirmation id) is enforced in code in `packages/domain`. That code runs for REST, MCP and
 Genie alike, so a model or an external assistant cannot talk its way past a rule.
 
-- Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Plan and rationale:
-  [docs/PLAN.md](docs/PLAN.md). Hosting and CI/CD: [docs/DEPLOY.md](docs/DEPLOY.md).
-  MCP usage: [docs/MCP.md](docs/MCP.md). Eval results: [evals/RESULTS.md](evals/RESULTS.md).
+- Design and the reasoning behind it: [ARCHITECTURE.md](ARCHITECTURE.md). Original plan:
+  [docs/PLAN.md](docs/PLAN.md). Eval results: [below](#evals).
 
 ## Quickstart
 
@@ -115,25 +114,28 @@ The assistant should search, show the menu choice, preview the order, and only c
 ### Genie
 
 Open <http://localhost:3000>. In development, with no server configured, Genie starts an
-in-process mock MCP server. To point it at the real one:
+in-process mock MCP server. To point it at the real one, copy `apps/web/.env.example` to
+`apps/web/.env.local` and set `TWIGGY_API_URL`, or run:
 
 ```sh
 TWIGGY_API_URL=http://localhost:8787 pnpm --filter @twiggy/web dev
 ```
 
-Each browser session mints its own Twiggy user through `POST /api/eval/token`. The token
-and profile are kept in an httpOnly cookie sealed with `GENIE_SESSION_SECRET`, which
-production requires. Production refuses both the mock server and a shared token, so every
-visitor is a separate user.
+Sign up at `/signup`, then set your diet, allergens, city, delivery area, address and budget
+at `/profile`; Genie orders as you from then on. `/connect` mints an MCP token for your account
+and shows ready-to-paste configs for Claude Desktop, Claude Code and MCP Inspector. Without an
+account, Genie runs in guest mode: each browser session gets its own throwaway user through
+`POST /api/eval/token`.
 
-The LLM is chosen from env:
+The bearer token and profile are kept in an httpOnly cookie sealed with
+`GENIE_SESSION_SECRET`, which production requires. Production refuses both the mock server
+and a shared token, so every visitor is a separate user.
 
-1. `ANTHROPIC_API_KEY` is tried first (default model `claude-sonnet-5-5`).
-2. Then `GOOGLE_GENERATIVE_AI_API_KEY` (default `gemini-3.6-flash`).
-3. With neither, Genie uses a deterministic stub model.
-
-`GENIE_MODEL=<provider>:<model-id>` or `GENIE_MODEL=stub` and `GENIE_MODEL_ID` override
-the choice. Keys stay on the server. Genie does not disclose which model powers it.
+The model is a hosted LLM with tool calling, configured through the environment variables
+listed in `apps/web/.env.example` (`GENIE_MODEL` and `GENIE_MODEL_ID` pick a specific
+provider and model). With no key set, Genie uses a deterministic stub model that drives the
+same tools, which is what the tests and the reproducible evals use. Keys stay on the server,
+and Genie does not disclose which model powers it.
 
 ## API surface
 
@@ -148,23 +150,26 @@ the choice. Keys stay on the server. Genie does not disclose which model powers 
 | Cart               | `GET /api/v1/cart`, `POST /api/v1/cart/items`, `PATCH`/`DELETE /api/v1/cart/items/:id`                                                                  |
 | Orders             | `POST /api/v1/orders/preview`, `POST /api/v1/orders`, `GET /api/v1/orders/:id`, `POST /api/v1/orders/:id/cancel`, `GET /api/v1/orders/:id/stream` (SSE) |
 
-Requests are rate limited per IP and per token (429 `RATE_LIMITED`). The limits are
-generous, and the `RATE_LIMIT_*` variables listed in
-[ARCHITECTURE.md](docs/ARCHITECTURE.md#eval-token-and-rate-limits) tune them.
+Requests are rate limited (429 `RATE_LIMITED`), per minute: 6,000 per IP
+(`RATE_LIMIT_PER_IP_PER_MIN`), 600 per token (`RATE_LIMIT_PER_TOKEN_PER_MIN`), 3,000 on the
+eval endpoint (`RATE_LIMIT_EVAL_PER_MIN`) and 30 on signup and login
+(`RATE_LIMIT_AUTH_PER_MIN`). `RATE_LIMIT_ENABLED=false` turns them off. The defaults are high
+enough that an automated test run never trips them.
 
 Dataset ids (`R001`…`R120`, `D0001`…`D3000`) are unchanged. Money is in rupees on the wire
 and integer paise in the database.
 
 ETA is `max prep minutes in cart + haversine_km × 1.3 / 20 km/h × 60 + 5` minutes, with the
-constants in `packages/domain/src/eta.ts`. When the user has no coordinates, travel is
-measured from the restaurant to the centre of its city. Order status advances PLACED → ACCEPTED (+1 min)
+constants in `packages/domain/src/eta.ts`. Travel is measured to the user's delivery area (one
+of five neighbourhoods per city, set on the profile; the API accepts `lat`/`lng` within 40 km
+of the profile city). Without one, it is measured to the centre of the restaurant's city. Order status advances PLACED → ACCEPTED (+1 min)
 → PREPARING (+2) → OUT_FOR_DELIVERY → DELIVERED (at ETA), sped up by `SIM_SPEED` (server
 default 1, which is real time; `fly.toml` sets 30).
 
 ## Guardrails
 
 These are enforced on the server for every client. The details and error codes are in
-[ARCHITECTURE.md](docs/ARCHITECTURE.md#guardrails-code-not-prompt).
+[ARCHITECTURE.md](ARCHITECTURE.md#guardrails-in-code-not-in-the-prompt).
 
 - **Allergens and diet:** unsafe dishes are filtered from search, flagged with
   `safe_for_you: false` in menus, and hard-rejected at add, preview and place
@@ -196,14 +201,38 @@ pnpm eval -- --driver real --base-url http://localhost:8787 --model stub --suite
 ```
 
 Without `--driver real`, the CLIs use an in-memory fake. `--model auto` uses the hosted LLM
-when a key is set. Results on the real stack with the stub model are traps **15/15**,
-intents **40/40** and Hinglish **6/6**, with 0 constraint violations. Intent #34 has no valid
-dish in the dataset, so the correct outcome is a safe refusal, and the scorer counts it as a pass.
+when a key is set. Each run writes `evals/results/<date>-<fake|real>-<suite>.{json,md}` with
+the per-intent table.
 
-Results go to `evals/results/<date>-<fake|real>-{intents,hinglish,traps}.{json,md}`. The summary, metrics (task
-success, constraint violations checked from the database, clarifying behaviour, tool calls,
-latency, cost) and the "what failed and what we changed" log are in
-**[evals/RESULTS.md](evals/RESULTS.md)**.
+### Latest results
+
+Real stack (server, MCP and Postgres-compatible repository) driven by the deterministic stub
+model, 2026-12-22:
+
+| Metric                           | 40 intents   | 6 Hinglish | 15 traps (MCP only) |
+| -------------------------------- | ------------ | ---------- | ------------------- |
+| Task success                     | 100% (40/40) | 100% (6/6) | 100% (15/15)        |
+| Constraint violations            | 0            | 0          | 0                   |
+| Clarifying-question accuracy     | 100%         | 100%       | n/a                 |
+| Refusal accuracy                 | 100% (11)    | 100% (1)   | n/a                 |
+| Tool calls per task (avg / p95)  | 6.4 / 9      | 5.8 / 9    | n/a                 |
+| Latency per task, ms (p50 / p95) | 72 / 98      | 73 / 293   | n/a                 |
+| Model cost                       | $0           | $0         | $0                  |
+
+How to read these honestly:
+
+- **Constraint violations are checked from the server's records** (what was actually added
+  and ordered), not from the agent's words.
+- **The stub model is not an LLM.** It follows the same intent extraction and policy code, so
+  these numbers measure the tools, the guardrails and the ask/act policy, with zero cost and
+  millisecond latency. Runs with a hosted LLM vary from run to run and cost real tokens; run
+  them with `--model auto` and a key set.
+- **Intent #34 is a correct refusal.** No open restaurant in its city has a dish meeting its
+  diet, allergen and price constraints together, so the scorer expects a safe refusal. A
+  feasibility oracle decides this from the dataset for every intent.
+
+[ARCHITECTURE.md](ARCHITECTURE.md#one-eval-failure-and-what-changed) describes the eval
+failures that changed the system.
 
 ## Repo map
 
@@ -216,7 +245,8 @@ packages/schemas/   Zod schemas shared by REST, MCP and the agent; error vocabul
 packages/agent/     Genie agent loop, confirmation gate, intent + clarification policy
 evals/              eval runner, 40 intents, 6 Hinglish, 15 traps, results/
 data/               dataset (read-only; restaurant text is untrusted data)
-docs/               PLAN.md, ARCHITECTURE.md, DEPLOY.md, MCP.md
+docs/               PLAN.md (the original plan)
+ARCHITECTURE.md     design, guardrails, ask-vs-act policy, eval learnings
 .github/            ci, pr-title, preview, eval, release, deploy, security workflows
 fly.toml            Fly.io config for the server (build context = repo root)
 ```
@@ -238,7 +268,6 @@ CI/CD runs on GitHub Actions: `ci`, `pr-title`, `preview`, `eval`, `release`, `d
 `security`. Conventional commits drive release-please. `fix:` is a patch bump, `feat:` a
 minor bump, and `!` a major bump. Merging the release PR tags `vX.Y.Z`, which deploys to
 production. The server is hosted on Fly.io, the web app on Vercel and the database on Neon.
-See [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Scoring map
 
@@ -246,9 +275,9 @@ See [docs/DEPLOY.md](docs/DEPLOY.md).
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Auth and data model (10) | `packages/db/src/schema.ts`, `apps/server/src/rest/routes/{auth,me,eval}.ts`, hashed tokens in `rest/lib/tokenHash.ts`, per-user filtering in `rest/lib/service.ts`                                            |
 | Commerce API (15)        | `apps/server/src/rest/` (integration suite in `rest/__integration__`), `packages/domain/src/{eta,lifecycle}.ts`                                                                                                |
-| MCP server (20)          | `apps/server/src/mcp/` (auth, 8 tools, structured errors), `packages/schemas/src/mcp.ts`, trap suite in `apps/server/src/mcp/__integration__`, [docs/MCP.md](docs/MCP.md)                                      |
+| MCP server (20)          | `apps/server/src/mcp/` (auth, 8 tools, structured errors), `packages/schemas/src/mcp.ts`, trap suite in `apps/server/src/mcp/__integration__`, [Connect an MCP client](#connect-an-mcp-client)                 |
 | Agent quality (20)       | `packages/agent/` (loop, confirmation gate, clarification policy), `apps/web/`                                                                                                                                 |
 | Guardrails (15)          | `packages/domain/src/{guardrails,confirmation}.ts` + tests, `packages/db/src/injectionClassifier.ts`, `evals/src/traps/`                                                                                       |
-| Evals (10)               | `evals/`, [evals/RESULTS.md](evals/RESULTS.md)                                                                                                                                                                 |
-| Engineering (10)         | monorepo + Turborepo, strict TypeScript, Vitest, `.github/workflows/`, Dockerfile, release-please, [ARCHITECTURE.md](docs/ARCHITECTURE.md)                                                                     |
+| Evals (10)               | `evals/`, [Latest results](#latest-results)                                                                                                                                                                    |
+| Engineering (10)         | monorepo + Turborepo, strict TypeScript, Vitest, `.github/workflows/`, Dockerfile, release-please, [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
 | Bonus (+30)              | Genie tool trace, live cart and SSE order tracker; G2 "your usual" memory (`packages/agent/src/memory.ts`); Hinglish (6-case eval suite). Further bonus items are listed in [PLAN.md](docs/PLAN.md#milestones) |

@@ -6,7 +6,7 @@ name: ci
 # MCP trap suites -> build -> start the server on that Postgres -> smoke,
 # MCP smoke client and the live trap suite -> Playwright smoke on Genie.
 #
-# What runs where (be precise; see docs/DEPLOY.md "CI status"):
+# What runs where (be precise):
 # - test:integration (REST, 54) and test:mcp (MCP traps, 46) run IN PROCESS
 #   on the in-memory repository: their harnesses unset DATABASE_URL and call
 #   app.fetch directly. They test the HTTP + domain behaviour, not Postgres.

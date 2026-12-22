@@ -14,7 +14,7 @@ name: deploy
 # No hosting accounts exist yet. GHCR only needs GITHUB_TOKEN, so the image
 # job always runs for real. Every later job checks its secrets in a first
 # step and skips the rest with a notice, so nothing fails before the
-# accounts in docs/DEPLOY.md exist.
+# accounts (Fly.io, Vercel, Neon) exist.
 
 on:
   push:
@@ -265,7 +265,7 @@ jobs:
 
       - name: Build and deploy (Vercel CLI, prebuilt)
         # Run from the repo root; the Vercel project's Root Directory is
-        # apps/web (docs/DEPLOY.md), which `vercel pull` records locally.
+        # apps/web, which `vercel pull` records locally.
         if: steps.check.outputs.configured == 'true'
         run: |
           if [ "${{ needs.setup.outputs.target }}" = "production" ]; then
