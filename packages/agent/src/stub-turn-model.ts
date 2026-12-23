@@ -21,6 +21,7 @@ import {
   canPlaceOrder,
   clearPreview,
   isAffirmative,
+  isCancelConfirmation,
   markAwaitingHighValueAck,
   recordPreviewShown,
   shouldAcknowledgeHighValue,
@@ -122,6 +123,31 @@ export function createStubTurnModel(opts: StubTurnModelOptions): TurnModel {
       const profile = getProfile();
       const intent = extractIntent(text);
 
+      // --- reply to "Cancel order X?" ---
+      const pending = gateState.pendingCancel;
+      if (pending && pending.atTurn < gateState.userTurn) {
+        gateState.pendingCancel = undefined;
+        if (isCancelConfirmation(text)) {
+          const res = yield* callAndEmit('cancel_order', {
+            order_id: pending.orderId,
+            reason: 'user asked in chat',
+          });
+          yield {
+            type: 'text-delta',
+            text: res.isError
+              ? `Couldn't cancel: ${(res.data as { message?: string }).message ?? 'unknown error'}`
+              : 'Your order has been cancelled.',
+          };
+          yield { type: 'done' };
+          return;
+        }
+        if (!CANCEL_RE.test(text)) {
+          yield { type: 'text-delta', text: "Okay, I won't cancel it." };
+          yield { type: 'done' };
+          return;
+        }
+      }
+
       // --- affirmative reply to an already-shown preview: (try to) place the order ---
       if (gateState.lastPreview && isAffirmative(text)) {
         const confirmationId = gateState.lastPreview.confirmationId;
@@ -179,15 +205,11 @@ export function createStubTurnModel(opts: StubTurnModelOptions): TurnModel {
           return;
         }
         if (CANCEL_RE.test(text)) {
-          const res = yield* callAndEmit('cancel_order', {
-            order_id: lastOrderId,
-            reason: 'user asked in chat',
-          });
+          // Never cancel on the first ask: confirm in the next message (same rule as the LLM path).
+          gateState.pendingCancel = { orderId: lastOrderId, atTurn: gateState.userTurn };
           yield {
             type: 'text-delta',
-            text: res.isError
-              ? `Couldn't cancel: ${(res.data as { message?: string }).message ?? 'unknown error'}`
-              : 'Your order has been cancelled.',
+            text: `Cancel order ${lastOrderId.slice(0, 8)}? Reply yes to confirm.`,
           };
         } else {
           const res = yield* callAndEmit('track_order', { order_id: lastOrderId });

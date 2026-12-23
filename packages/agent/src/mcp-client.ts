@@ -78,22 +78,8 @@ export function parseCallToolResult(result: unknown): CallToolJson {
  * with the structured `{code, message, hint}` in `data`. The message is that
  * same JSON, which is exactly what the model reads back as the tool's output.
  */
-export class McpToolError extends Error {
-  readonly code: string;
-  constructor(
-    readonly toolName: string,
-    readonly data: Record<string, unknown>,
-  ) {
-    super(JSON.stringify(data));
-    this.name = 'McpToolError';
-    this.code = typeof data.code === 'string' ? data.code : 'TOOL_ERROR';
-  }
-
-  /** The AI SDK stringifies tool errors for the model; keep that pure JSON. */
-  override toString(): string {
-    return this.message;
-  }
-}
+export { McpToolError } from './tool-error';
+import { McpToolError } from './tool-error';
 
 const NORMALIZED = Symbol.for('twiggy.agent.normalizedTool');
 

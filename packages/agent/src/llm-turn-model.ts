@@ -150,9 +150,11 @@ function toolErrorResult(error: unknown): { code: string; message: string; hint?
     };
   }
   const code = (error as { code?: unknown } | undefined)?.code;
+  const hint = (error as { hint?: unknown } | undefined)?.hint;
   return {
     code: typeof code === 'string' ? code : 'TOOL_ERROR',
     message: String((error as Error | undefined)?.message ?? error),
+    ...(typeof hint === 'string' ? { hint } : {}),
   };
 }
 
@@ -257,7 +259,8 @@ export function createLlmTurnModel(
       ...(extra?.toolsOff
         ? { toolChoice: 'none' as const }
         : { stopWhen: stepCountIs(ctx.maxSteps) }),
-      maxRetries: canFallback ? 1 : 2,
+      // With a backup, hand over at once: retrying an overloaded or out-of-quota model only burns quota.
+      maxRetries: canFallback ? 0 : 1,
       abortSignal: abort.signal,
     });
 
