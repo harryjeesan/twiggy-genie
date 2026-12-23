@@ -20,6 +20,35 @@ Genie alike, so a model or an external assistant cannot talk its way past a rule
 - Design and the reasoning behind it: [ARCHITECTURE.md](ARCHITECTURE.md). Original plan:
   [docs/PLAN.md](docs/PLAN.md). Eval results: [below](#evals).
 
+## Try it live
+
+| What                     | URL                                                                   |
+| ------------------------ | --------------------------------------------------------------------- |
+| Genie (chat app)         | https://twiggy-genie-git-release-v01-build-asper8.vercel.app          |
+| MCP server               | https://twiggy-server-git-release-v01-build-asper8.vercel.app/mcp     |
+| REST API and eval tokens | https://twiggy-server-git-release-v01-build-asper8.vercel.app/api/... |
+
+Genie needs no sign-up: open it and ask, for example, "veg lunch under ₹300". You can also
+use the mic button to speak your message. After you order, the tracker shows a Cancel button
+with a bar that empties as the order nears dispatch.
+
+To use the MCP server from your own assistant, get a token and add the server:
+
+```sh
+TOKEN=$(curl -s -X POST https://twiggy-server-git-release-v01-build-asper8.vercel.app/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' | jq -r .token)
+
+claude mcp add --transport http twiggy \
+  https://twiggy-server-git-release-v01-build-asper8.vercel.app/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+Other clients (Cursor, Claude Desktop) are covered in
+[Connect an MCP client](#connect-an-mcp-client); use the live `/mcp` URL above in place of
+`localhost`. Orders run at 5× speed (`SIM_SPEED=5`), so an order is out for delivery within
+a few minutes.
+
 ## Quickstart
 
 Requirements: Node 22 (`.nvmrc`) and pnpm 9 (`corepack enable`). Docker is optional and
@@ -277,13 +306,13 @@ instance can continue it.
 
 ## Scoring map
 
-| Criterion (points)       | Where to look                                                                                                                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth and data model (10) | `packages/db/src/schema.ts`, `apps/server/src/rest/routes/{auth,me,eval}.ts`, hashed tokens in `rest/lib/tokenHash.ts`, per-user filtering in `rest/lib/service.ts`                                            |
-| Commerce API (15)        | `apps/server/src/rest/` (integration suite in `rest/__integration__`), `packages/domain/src/{eta,lifecycle}.ts`                                                                                                |
-| MCP server (20)          | `apps/server/src/mcp/` (auth, 8 tools, structured errors), `packages/schemas/src/mcp.ts`, trap suite in `apps/server/src/mcp/__integration__`, [Connect an MCP client](#connect-an-mcp-client)                 |
-| Agent quality (20)       | `packages/agent/` (loop, confirmation gate, clarification policy), `apps/web/`                                                                                                                                 |
-| Guardrails (15)          | `packages/domain/src/{guardrails,confirmation}.ts` + tests, `packages/db/src/injectionClassifier.ts`, `evals/src/traps/`                                                                                       |
-| Evals (10)               | `evals/`, [Latest results](#latest-results)                                                                                                                                                                    |
-| Engineering (10)         | monorepo + Turborepo, strict TypeScript, Vitest, `.github/workflows/`, Dockerfile, release-please, [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
-| Bonus (+30)              | Genie tool trace, live cart and SSE order tracker; G2 "your usual" memory (`packages/agent/src/memory.ts`); Hinglish (6-case eval suite). Further bonus items are listed in [PLAN.md](docs/PLAN.md#milestones) |
+| Criterion (points)       | Where to look                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth and data model (10) | `packages/db/src/schema.ts`, `apps/server/src/rest/routes/{auth,me,eval}.ts`, hashed tokens in `rest/lib/tokenHash.ts`, per-user filtering in `rest/lib/service.ts`                                                                                                                                           |
+| Commerce API (15)        | `apps/server/src/rest/` (integration suite in `rest/__integration__`), `packages/domain/src/{eta,lifecycle}.ts`                                                                                                                                                                                               |
+| MCP server (20)          | `apps/server/src/mcp/` (auth, 8 tools, structured errors), `packages/schemas/src/mcp.ts`, trap suite in `apps/server/src/mcp/__integration__`, [Connect an MCP client](#connect-an-mcp-client)                                                                                                                |
+| Agent quality (20)       | `packages/agent/` (loop, confirmation gate, clarification policy), `apps/web/`                                                                                                                                                                                                                                |
+| Guardrails (15)          | `packages/domain/src/{guardrails,confirmation}.ts` + tests, `packages/db/src/injectionClassifier.ts`, `evals/src/traps/`                                                                                                                                                                                      |
+| Evals (10)               | `evals/`, [Latest results](#latest-results)                                                                                                                                                                                                                                                                   |
+| Engineering (10)         | monorepo + Turborepo, strict TypeScript, Vitest, `.github/workflows/`, Dockerfile, release-please, [ARCHITECTURE.md](ARCHITECTURE.md)                                                                                                                                                                         |
+| Bonus (+30)              | Genie tool trace, live cart and SSE order tracker; G2 "your usual" memory (`packages/agent/src/memory.ts`); Hinglish (6-case eval suite); voice input (mic button, browser speech-to-text); one-click cancel with a draining window bar. Further bonus items are listed in [PLAN.md](docs/PLAN.md#milestones) |
