@@ -6,6 +6,10 @@
  *   this conversation and returned the exact `confirmation_id` now being
  *   used, and (b) the user's most recent message is affirmative.
  *
+ * `cancel_order` is gated the same way: the first call for an order only
+ * records the request and returns CANCEL_CONFIRMATION_REQUIRED, so Genie asks
+ * "Cancel order X?"; it runs only when a LATER user message confirms it.
+ *
  * This is agent-side defense in depth. The real guardrail (single-use,
  * 5-minute expiry, cart-hash match) lives server-side in
  * `packages/domain` / the MCP server and is the actual source of truth;
@@ -15,6 +19,7 @@
  */
 import type { ToolSet } from 'ai';
 import type { CallToolJson } from '../mcp-client';
+import { McpToolError } from '../tool-error';
 
 export class ConfirmationGateBlockedError extends Error {
   readonly code = 'CONFIRMATION_GATE_BLOCKED';
@@ -44,6 +49,24 @@ export interface ConfirmationGateState {
    * after a second explicit yes").
    */
   awaitingHighValueAck?: { confirmationId: string; atTurn: number };
+  /** A cancel_order request waiting for the user's confirmation in a later message. */
+  pendingCancel?: { orderId: string; atTurn: number };
+}
+
+/**
+ * Returned (as a tool error) on the first cancel_order call: Genie must ask
+ * before cancelling. An McpToolError so the model sees structured
+ * `{code, message, hint}` like any other tool error.
+ */
+export class CancelConfirmationRequiredError extends McpToolError {
+  constructor(orderId: string) {
+    super('cancel_order', {
+      code: 'CANCEL_CONFIRMATION_REQUIRED',
+      message: `Cancelling order ${orderId} needs the user's confirmation first.`,
+      hint: `Ask the user: "Cancel order ${orderId.slice(0, 8)}? Reply yes to confirm." Then wait for their reply; call cancel_order again only after they confirm.`,
+    });
+    this.name = 'CancelConfirmationRequiredError';
+  }
 }
 
 export function createConfirmationGateState(): ConfirmationGateState {
@@ -89,6 +112,32 @@ export function shouldAcknowledgeHighValue(
     awaiting?.confirmationId === confirmationId &&
     awaiting.atTurn < state.userTurn &&
     isAffirmative(state.lastUserMessage)
+  );
+}
+
+/**
+ * A confirmation of a pending cancel: a plain yes ("yes", "haan"), a yes that
+ * repeats the request ("yes cancel it"), or the request itself repeated
+ * ("cancel it"). Negations ("no, don't cancel", "wait") are never a yes.
+ */
+export function isCancelConfirmation(text: string | undefined): boolean {
+  if (!text) return false;
+  const trimmed = text.trim();
+  if (/^cancel( it| the order| my order| order)?\W*$/i.test(trimmed)) return true;
+  const withoutCancel = trimmed.replace(
+    /\bcancel(led|lation)?\b( it| the order| my order| order)?/gi,
+    ' ',
+  );
+  return isAffirmative(withoutCancel);
+}
+
+/** The cancel gate: true only if this order's cancel was requested in an EARLIER turn and is now confirmed. */
+export function canCancelOrder(state: ConfirmationGateState, orderId: string): boolean {
+  const pending = state.pendingCancel;
+  return (
+    pending?.orderId === orderId &&
+    pending.atTurn < state.userTurn &&
+    isCancelConfirmation(state.lastUserMessage)
   );
 }
 
@@ -228,6 +277,23 @@ export function withConfirmationGate(
           }
           throw err;
         }
+      },
+    } as unknown as ToolSet[string];
+  }
+
+  const cancelOrder = tools.cancel_order as ExecutableTool | undefined;
+  if (cancelOrder && typeof cancelOrder.execute === 'function') {
+    const originalExecute = cancelOrder.execute.bind(cancelOrder);
+    out.cancel_order = {
+      ...cancelOrder,
+      execute: async (input: { order_id: string }, options: unknown) => {
+        const orderId = String(input?.order_id ?? '');
+        if (!canCancelOrder(gateState, orderId)) {
+          gateState.pendingCancel = { orderId, atTurn: gateState.userTurn };
+          throw new CancelConfirmationRequiredError(orderId);
+        }
+        gateState.pendingCancel = undefined;
+        return originalExecute(input, options);
       },
     } as unknown as ToolSet[string];
   }

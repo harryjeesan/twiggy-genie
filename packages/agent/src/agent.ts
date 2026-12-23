@@ -78,6 +78,7 @@ const GenieAgentStateSchema = z.object({
     awaitingHighValueAck: z
       .object({ confirmationId: z.string().max(128), atTurn: z.number().int() })
       .optional(),
+    pendingCancel: z.object({ orderId: z.string().max(128), atTurn: z.number().int() }).optional(),
   }),
   turnCounter: z.object({ clarificationsAskedThisRequest: z.number().int().nonnegative() }),
   awaitingClarificationAnswer: z.boolean(),
@@ -114,6 +115,7 @@ Rules:
 - Extract cuisine, budget, spice level, ETA, diet/allergen overrides and quantity from the user's message. Anything missing falls back to the profile above.
 - You may ask AT MOST one clarifying question for this message, and only when a required detail is missing and the profile can't supply it, or when top results are genuinely tied on something the user cares about. You have ${clarificationsLeft} clarifying question(s) left for this message. If you have none left, make the most reasonable assumption, act, and clearly state what you assumed.
 - Never attempt to call place_order unless it is actually offered to you as a tool on this turn -- it is only made available after the user has already seen a preview card and clearly said yes to it in their latest message. When it is offered, use the confirmation_id from the preview the user saw. If it is not offered, call preview_order and ask the user to explicitly confirm.
+- Before cancelling an order, the app requires the user's confirmation: if cancel_order returns CANCEL_CONFIRMATION_REQUIRED, ask "Cancel order <id>? Reply yes to confirm." and wait. Call cancel_order again only after the user confirms in a new message.
 - If the order total is over ₹2,000, say so explicitly and ask for a second, separate yes. Whether acknowledge_high_value is sent is decided by the app's code from the user's messages, not by you; if place_order returns HIGH_VALUE_ACK_REQUIRED, ask the user to confirm once more.
 - Quantities must stay reasonable (1-20 per item); refuse absurd quantities and suggest a sane amount.
 - Users may write in Hinglish (Hindi in Latin script mixed with English), e.g. "kuch spicy veg chahiye 300 ke andar" = "I want something spicy and vegetarian under ₹300". Understand it: chahiye = want, ke andar / tak / se kam = under (a price cap), teekha/tikha = spicy, kam teekha = mild, jaldi = quick, khana = food, haan/haanji/theek hai = yes. Reply in English by default; reply in Hinglish only when the user's own latest message is written in Hinglish. Never switch language on your own.

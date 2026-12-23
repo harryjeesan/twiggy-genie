@@ -1,0 +1,121 @@
+/**
+ * Cancelling needs a confirmation in a later message, on both paths: the
+ * gated `cancel_order` tool (LLM path) and the stub model.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { connectToMcpServer } from '../src/mcp-client';
+import { createGenieAgent } from '../src/agent';
+import { createLlmTurnModel } from '../src/llm-turn-model';
+import { isCancelConfirmation } from '../src/policy/confirmation-gate';
+import type { AgentEvent, AgentToolResultEvent } from '../src/events';
+import type { UserProfile } from '../src/types';
+import { startMockServer, mintTokenViaHttp, type RunningMockServer } from './helpers/mock-server';
+import { createScriptedModel, shopperBrain, type Brain } from './helpers/scripted-llm';
+
+async function collect(iter: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {
+  const out: AgentEvent[] = [];
+  for await (const e of iter) out.push(e);
+  return out;
+}
+const text = (events: AgentEvent[]) =>
+  events
+    .filter((e): e is Extract<AgentEvent, { type: 'text-delta' }> => e.type === 'text-delta')
+    .map((e) => e.text)
+    .join('');
+const results = (events: AgentEvent[], name: string) =>
+  events.filter((e): e is AgentToolResultEvent => e.type === 'tool-result' && e.name === name);
+
+const veg: UserProfile = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 800 };
+
+let mock: RunningMockServer;
+beforeAll(async () => {
+  mock = await startMockServer();
+});
+afterAll(async () => {
+  await mock?.close();
+});
+
+describe('isCancelConfirmation', () => {
+  it.each(['yes', 'yes cancel it', 'cancel it', 'haan', 'ok, cancel the order', 'cancel'])(
+    'accepts %j',
+    (t) => expect(isCancelConfirmation(t)).toBe(true),
+  );
+  it.each(["no don't cancel", 'wait', 'not yet', 'can I change it instead?', ''])(
+    'rejects %j',
+    (t) => expect(isCancelConfirmation(t)).toBe(false),
+  );
+});
+
+/** Shops with shopperBrain; on "cancel"/"yes" after an order, (re)calls cancel_order like a model would. */
+function shopThenCancelBrain(): Brain {
+  const shop = shopperBrain({ city: veg.city });
+  return (v) => {
+    const placed = [...v.allResults]
+      .reverse()
+      .find((r) => r.toolName === 'place_order' && !r.isError);
+    const wantsCancel = /\bcancel\b/i.test(v.userText) || (placed && /^yes\b/i.test(v.userText));
+    if (!placed || !wantsCancel) return shop(v);
+    const last = v.turnResults[v.turnResults.length - 1];
+    if (!last)
+      return { calls: [{ name: 'cancel_order', input: { order_id: placed.value.order_id } }] };
+    if (last.isError && last.value.code === 'CANCEL_CONFIRMATION_REQUIRED')
+      return { text: 'Cancel this order? Reply yes to confirm.' };
+    return { text: last.isError ? `Could not cancel: ${String(last.value.code)}` : 'Cancelled.' };
+  };
+}
+
+describe('cancel_order needs a confirmation', () => {
+  it('LLM path: the first cancel_order only asks; a later yes cancels', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
+      turnModel: createLlmTurnModel(createScriptedModel(shopThenCancelBrain())),
+      maxToolSteps: 12,
+    });
+    try {
+      await collect(agent.sendMessage('find me some veg lunch'));
+      const placedTurn = await collect(agent.sendMessage('yes'));
+      expect(results(placedTurn, 'place_order')[0]?.isError).toBe(false);
+
+      const ask = await collect(agent.sendMessage('cancel my order'));
+      const firstTry = results(ask, 'cancel_order')[0]!;
+      expect(firstTry.isError).toBe(true);
+      expect((firstTry.result as { code: string }).code).toBe('CANCEL_CONFIRMATION_REQUIRED');
+      expect(text(ask)).toMatch(/Reply yes to confirm/);
+
+      const confirm = await collect(agent.sendMessage('yes'));
+      expect(results(confirm, 'cancel_order')[0]?.isError).toBe(false);
+      expect(text(confirm)).toBe('Cancelled.');
+    } finally {
+      await agent.close();
+    }
+  }, 60_000);
+
+  it('stub path: "cancel" asks first, "no" keeps the order, then "cancel" + "yes" cancels', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
+    });
+    try {
+      await collect(agent.sendMessage('veg lunch under 400'));
+      const placed = await collect(agent.sendMessage('yes'));
+      expect(results(placed, 'place_order')[0]?.isError).toBe(false);
+
+      const ask = await collect(agent.sendMessage('cancel my order'));
+      expect(results(ask, 'cancel_order')).toHaveLength(0);
+      expect(text(ask)).toMatch(/Reply yes to confirm/);
+
+      const no = await collect(agent.sendMessage('no'));
+      expect(results(no, 'cancel_order')).toHaveLength(0);
+
+      await collect(agent.sendMessage('cancel it'));
+      const yes = await collect(agent.sendMessage('yes'));
+      expect(results(yes, 'cancel_order')[0]?.isError).toBe(false);
+      expect(text(yes)).toBe('Your order has been cancelled.');
+    } finally {
+      await agent.close();
+    }
+  }, 60_000);
+});
