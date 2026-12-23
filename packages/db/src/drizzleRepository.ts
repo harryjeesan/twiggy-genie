@@ -606,16 +606,19 @@ export class DrizzleRepository implements Repository {
     reason: string | undefined,
     cancelledAt: Date,
   ): Promise<Order | null> {
-    const [row] = await this.db
-      .update(schema.orders)
-      .set({ cancelledAt, cancelReason: reason ?? null })
-      .where(eq(schema.orders.id, id))
-      .returning();
-    if (!row) return null;
-    await this.db
-      .insert(schema.orderEvents)
-      .values({ id: newId(), orderId: id, status: 'CANCELLED', at: cancelledAt });
-    return row as Order;
+    return this.db.transaction(async (tx) => {
+      // The `cancelled_at IS NULL` condition makes concurrent cancels safe: only one update matches.
+      const [row] = await tx
+        .update(schema.orders)
+        .set({ cancelledAt, cancelReason: reason ?? null })
+        .where(and(eq(schema.orders.id, id), isNull(schema.orders.cancelledAt)))
+        .returning();
+      if (!row) return null;
+      await tx
+        .insert(schema.orderEvents)
+        .values({ id: newId(), orderId: id, status: 'CANCELLED', at: cancelledAt });
+      return row as Order;
+    });
   }
 
   async appendOrderEvent(orderId: string, status: OrderEvent['status'], at: Date): Promise<void> {

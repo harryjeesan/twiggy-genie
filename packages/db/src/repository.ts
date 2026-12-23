@@ -133,6 +133,10 @@ export interface Repository {
   listOrdersByUser(userId: string, limit?: number): Promise<Order[]>;
   /** The user's most recent orders (newest first, cancelled included) joined with restaurant name. */
   listRecentOrders(userId: string, limit: number): Promise<RecentOrder[]>;
+  /**
+   * Marks the order cancelled and records a CANCELLED event, atomically and only once:
+   * returns null if the order doesn't exist or was already cancelled (first cancel wins).
+   */
   cancelOrder(id: string, reason: string | undefined, cancelledAt: Date): Promise<Order | null>;
   appendOrderEvent(orderId: string, status: OrderEvent['status'], at: Date): Promise<void>;
   listOrderEvents(orderId: string): Promise<OrderEvent[]>;
