@@ -281,7 +281,7 @@ export const ChatPanel = forwardRef<
           disabled={busy}
           onTranscript={(text) => {
             setVoiceError(null);
-            setInput(text.slice(0, 2000));
+            setInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 2000));
           }}
           onError={setVoiceError}
         />
