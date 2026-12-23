@@ -78,6 +78,7 @@ const GenieAgentStateSchema = z.object({
         confirmationId: z.string().max(128),
         shownAt: z.number(),
         shownAtTurn: z.number().int(),
+        fingerprint: z.string().max(4000).optional(),
       })
       .optional(),
     lastUserMessage: z.string().max(20_000).optional(),

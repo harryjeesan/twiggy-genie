@@ -37,7 +37,13 @@ export interface ConfirmationGateState {
    * user turn it was produced in. It can only be confirmed by a LATER user
    * message (`shownAtTurn < userTurn`), never in the turn that created it.
    */
-  lastPreview?: { confirmationId: string; shownAt: number; shownAtTurn: number };
+  lastPreview?: {
+    confirmationId: string;
+    shownAt: number;
+    shownAtTurn: number;
+    /** What the preview contained (restaurant, items, total), to spot an identical re-preview. */
+    fingerprint?: string;
+  };
   /** The user's most recent chat message (raw text). */
   lastUserMessage?: string;
   /**
@@ -91,9 +97,48 @@ export function createConfirmationGateState(): ConfirmationGateState {
   return { userTurn: 0 };
 }
 
-export function recordPreviewShown(state: ConfirmationGateState, confirmationId: string): void {
-  state.lastPreview = { confirmationId, shownAt: Date.now(), shownAtTurn: state.userTurn };
+/** Restaurant, items and total of a preview_order result, independent of its confirmation id. */
+export function previewFingerprint(result: unknown): string | undefined {
+  const r = result as
+    | {
+        restaurant_id?: unknown;
+        total?: unknown;
+        items?: Array<{ dish_id?: unknown; quantity?: unknown }>;
+      }
+    | undefined;
+  if (!r || !Array.isArray(r.items) || typeof r.total !== 'number') return undefined;
+  const items = r.items
+    .map((i) => `${String(i.dish_id)}x${String(i.quantity)}`)
+    .sort()
+    .join(',');
+  return `${String(r.restaurant_id ?? '')}|${items}|${r.total}`;
+}
+
+/**
+ * Records a preview the user is about to see. Returns true when it is identical to the previous
+ * preview AND the user already confirmed that one in this message: then it counts as already
+ * seen, so a model that re-previews after the user's yes doesn't block its own place_order.
+ * Anything different (cart changed) needs a fresh confirmation as usual.
+ */
+export function recordPreviewShown(
+  state: ConfirmationGateState,
+  confirmationId: string,
+  fingerprint?: string,
+): boolean {
+  const previous = state.lastPreview;
+  const alreadyConfirmed =
+    !!previous &&
+    !!fingerprint &&
+    previous.fingerprint === fingerprint &&
+    canPlaceOrder(state, previous.confirmationId).allowed;
+  state.lastPreview = {
+    confirmationId,
+    shownAt: Date.now(),
+    shownAtTurn: alreadyConfirmed ? previous.shownAtTurn : state.userTurn,
+    fingerprint,
+  };
   state.awaitingHighValueAck = undefined;
+  return alreadyConfirmed;
 }
 
 export function recordUserMessage(state: ConfirmationGateState, text: string): void {
@@ -218,7 +263,9 @@ export function canPlaceOrder(state: ConfirmationGateState, confirmationId: stri
     return {
       allowed: false,
       reason:
-        'the preview was created in this same turn; the user has not seen and confirmed it yet',
+        'the preview was created in this same turn; the user has not seen and confirmed it yet. ' +
+        'Show it and ask the user to confirm. When they reply yes, call place_order with this ' +
+        'confirmation_id directly; do not call preview_order again unless the cart changed.',
     };
   }
   if (!isAffirmative(state.lastUserMessage)) {
@@ -346,7 +393,15 @@ export function withConfirmationGate(
       execute: async (input: unknown, options: unknown) => {
         const result = await originalExecute(input, options);
         const id = (result as { confirmation_id?: unknown } | undefined)?.confirmation_id;
-        if (typeof id === 'string' && id) recordPreviewShown(gateState, id);
+        if (typeof id === 'string' && id) {
+          const alreadyConfirmed = recordPreviewShown(gateState, id, previewFingerprint(result));
+          if (alreadyConfirmed && result && typeof result === 'object') {
+            return {
+              ...result,
+              note: 'The user already confirmed this exact order. Call place_order with this confirmation_id now; do not ask again.',
+            };
+          }
+        }
         return result;
       },
     } as unknown as ToolSet[string];
