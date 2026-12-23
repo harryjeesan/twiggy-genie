@@ -348,6 +348,26 @@ describe.each(factories)('%s', (_name, factory) => {
       expect(await repo.getOrderPreview('missing')).toBeNull();
     });
 
+    it('cancels once: concurrent cancels record one CANCELLED event, the loser gets null', async () => {
+      const x = await previewedCart();
+      const placed = await repo.placeOrder(
+        placeInput(x, new Date('2026-12-22T06:30:00.000Z')).input,
+      );
+      const id = orderOf(placed).id;
+      const at = new Date('2026-12-22T06:31:00.000Z');
+      const [a, b] = await Promise.all([
+        repo.cancelOrder(id, 'a', at),
+        repo.cancelOrder(id, 'b', at),
+      ]);
+      expect([a, b].filter((r) => r !== null)).toHaveLength(1);
+      expect((await repo.getOrder(id))!.cancelledAt).toBeInstanceOf(Date);
+      expect((await repo.listOrderEvents(id)).map((e) => e.status)).toEqual([
+        'PLACED',
+        'CANCELLED',
+      ]);
+      expect(await repo.cancelOrder(id, 'again', at)).toBeNull();
+    });
+
     it('places atomically: order created, preview consumed, cart closed; replay is idempotent', async () => {
       const x = await previewedCart();
       const placedAt = new Date('2026-12-22T06:30:00.000Z');

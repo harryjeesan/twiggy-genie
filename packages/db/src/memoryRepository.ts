@@ -467,7 +467,7 @@ export class MemoryRepository implements Repository {
     cancelledAt: Date,
   ): Promise<Order | null> {
     const order = this.orders.get(id);
-    if (!order) return null;
+    if (!order || order.cancelledAt) return null;
     order.cancelledAt = cancelledAt;
     order.cancelReason = reason ?? null;
     const events = this.orderEventsByOrder.get(id) ?? [];

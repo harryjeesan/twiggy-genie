@@ -786,7 +786,13 @@ export async function cancelOrder(
     );
 
   const cancelled = await repo.cancelOrder(order.id, reason, now);
-  return { order_id: cancelled!.id, status: 'CANCELLED' };
+  if (!cancelled) {
+    // Another request cancelled it between our check and the update.
+    const already = checkCancellable('CANCELLED');
+    if (!already.ok)
+      throw new ServiceError(toToolErrorCode(already.code), already.message, already.hint);
+  }
+  return { order_id: order.id, status: 'CANCELLED' };
 }
 
 // ---------------------------------------------------------------------------
