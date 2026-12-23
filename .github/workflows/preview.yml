@@ -1,12 +1,13 @@
 name: preview
 
-# docs/PLAN.md: "PR -> Neon branch database, Vercel preview for web, preview
-# server on Fly; comment URLs on the PR. Does not block merge."
-# Closing the PR tears the Fly app and Neon branch down again.
+# Per-PR preview environment. Does not block merge.
 #
-# No hosting accounts exist yet. Each job's first step checks its secrets
-# and skips the rest, so until they exist this workflow is green and the
-# PR comment says which pieces are not configured.
+# Vercel builds both previews from the branch through its GitHub integration:
+# the server (twiggy-server, container from Dockerfile.vercel) and Genie
+# (twiggy-genie, apps/web). The Vercel bot comments their URLs on the PR.
+# This workflow adds a Neon branch database per PR (when NEON_API_KEY and
+# NEON_PROJECT_ID are set; otherwise it skips) and deletes it when the PR
+# closes.
 
 on:
   pull_request:
@@ -22,7 +23,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLY_PREVIEW_APP: twiggy-pr-${{ github.event.pull_request.number }}
   NEON_BRANCH: preview/pr-${{ github.event.pull_request.number }}
 
 jobs:
@@ -79,101 +79,11 @@ jobs:
           node .github/scripts/run-if-defined.mjs db:migrate
           node .github/scripts/run-if-defined.mjs db:seed
 
-  fly-preview:
-    name: Deploy preview server to Fly.io
-    if: always() && github.event.action != 'closed'
-    runs-on: ubuntu-latest
-    needs: neon-branch
-    outputs:
-      server_url: ${{ steps.deploy.outputs.server_url }}
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      FLY_ORG: ${{ vars.FLY_ORG || 'personal' }}
-    steps:
-      - name: Check Fly secret
-        id: check
-        run: |
-          if [ -n "$FLY_API_TOKEN" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.check.outputs.configured == 'true'
-
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: steps.check.outputs.configured == 'true'
-
-      - name: Deploy ephemeral preview app (remote build from apps/server/Dockerfile)
-        id: deploy
-        if: steps.check.outputs.configured == 'true'
-        env:
-          DATABASE_URL: ${{ needs.neon-branch.outputs.db_url }}
-        run: |
-          flyctl apps create "$FLY_PREVIEW_APP" --org "$FLY_ORG" || true
-          if [ -n "$DATABASE_URL" ]; then
-            flyctl secrets set DATABASE_URL="$DATABASE_URL" --app "$FLY_PREVIEW_APP" --stage
-          fi
-          flyctl deploy \
-            --app "$FLY_PREVIEW_APP" \
-            --config fly.toml \
-            --remote-only \
-            --ha=false \
-            --strategy immediate
-          echo "server_url=https://${FLY_PREVIEW_APP}.fly.dev" >> "$GITHUB_OUTPUT"
-
-  vercel-preview:
-    name: Deploy Genie web preview to Vercel
-    if: always() && github.event.action != 'closed'
-    runs-on: ubuntu-latest
-    needs: fly-preview
-    outputs:
-      web_url: ${{ steps.deploy.outputs.web_url }}
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-    steps:
-      - name: Check Vercel secrets
-        id: check
-        run: |
-          if [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.check.outputs.configured == 'true'
-
-      - uses: pnpm/action-setup@v4
-        if: steps.check.outputs.configured == 'true'
-
-      - uses: actions/setup-node@v4
-        if: steps.check.outputs.configured == 'true'
-        with:
-          node-version-file: '.nvmrc'
-          cache: pnpm
-
-      - name: Deploy to Vercel (preview)
-        id: deploy
-        if: steps.check.outputs.configured == 'true'
-        env:
-          SERVER_URL: ${{ needs.fly-preview.outputs.server_url }}
-        run: |
-          npx --yes vercel@latest pull --yes --environment=preview --token="$VERCEL_TOKEN"
-          npx --yes vercel@latest build --token="$VERCEL_TOKEN"
-          ENV_ARGS=()
-          if [ -n "$SERVER_URL" ]; then ENV_ARGS=(--env "TWIGGY_API_URL=${SERVER_URL}"); fi
-          URL=$(npx --yes vercel@latest deploy --prebuilt "${ENV_ARGS[@]}" --token="$VERCEL_TOKEN")
-          echo "web_url=$URL" >> "$GITHUB_OUTPUT"
-
   comment:
     name: Comment preview URLs on PR
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-latest
-    needs: [neon-branch, fly-preview, vercel-preview]
+    needs: [neon-branch]
     steps:
       - name: Post or update PR comment
         uses: marocchino/sticky-pull-request-comment@v2
@@ -185,32 +95,20 @@ jobs:
             | Piece | Status |
             | --- | --- |
             | Neon branch DB | ${{ needs.neon-branch.outputs.configured == 'true' && 'created' || 'skipped (no NEON_API_KEY / NEON_PROJECT_ID yet; server uses the in-memory repository)' }} |
-            | Server (Fly.io) | ${{ needs.fly-preview.outputs.server_url != '' && format('[{0}]({0}) (MCP: `{0}/mcp`)', needs.fly-preview.outputs.server_url) || 'skipped (no FLY_API_TOKEN yet)' }} |
-            | Genie web (Vercel) | ${{ needs.vercel-preview.outputs.web_url != '' && format('[{0}]({0})', needs.vercel-preview.outputs.web_url) || 'skipped (no VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID yet)' }} |
-
-            Each piece needs its repository secrets set before it deploys.
+            | Server and Genie | built by Vercel from this branch; see the Vercel bot's comment for the URLs (MCP: `<server URL>/mcp`) |
 
   teardown:
     name: Tear down preview environment
     if: github.event.action == 'closed'
     runs-on: ubuntu-latest
     env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID || secrets.NEON_PROJECT_ID }}
     steps:
       - name: Check secrets
         id: check
         run: |
-          echo "fly=$([ -n "$FLY_API_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "neon=$([ -n "$NEON_API_KEY" ] && [ -n "$NEON_PROJECT_ID" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: steps.check.outputs.fly == 'true'
-
-      - name: Destroy Fly preview app
-        if: steps.check.outputs.fly == 'true'
-        run: flyctl apps destroy "$FLY_PREVIEW_APP" --yes || true
 
       - name: Delete Neon preview branch
         if: steps.check.outputs.neon == 'true'

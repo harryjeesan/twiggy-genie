@@ -21,8 +21,8 @@ Scoring: auth/data model 10, commerce API 15, MCP server 20, agent quality 20, g
 - Confirmation id: stored in `order_previews` with cart hash, 5 minute expiry, single use, checked in a transaction by `place_order`.
 - Order status is derived from `placed_at` + ETA (deterministic), with a `SIM_SPEED` multiplier.
 - Restaurant descriptions are untrusted data. About 8 contain prompt injections.
-- CI/CD: GitHub Actions (ci, pr-title, preview, eval, release, deploy, security). Semantic versioning with release-please and conventional commits; tags `vX.Y.Z` trigger production deploy.
-- Hosting: server on Fly.io, web on Vercel, Postgres on Neon.
+- CI/CD: GitHub Actions (ci, pr-title, preview, eval, release, deploy, security). Semantic versioning with release-please and conventional commits; every push to `main` deploys production on Vercel, and release tags `vX.Y.Z` publish the image and run migrations and the smoke test.
+- Hosting: everything on Vercel (server as a container, web as Next.js), Postgres on Neon. Fly.io was the original plan and has been dropped.
 - LLM: hosted model via Vercel AI SDK. Harry's local model "Leif" (Ollama) is on hold as a draft idea; do not build it now.
 
 ## Status (2026-12-21)

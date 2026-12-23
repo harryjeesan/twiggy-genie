@@ -85,15 +85,12 @@ export function rateLimiter(opts: RateLimiterOptions): MiddlewareHandler {
 }
 
 /**
- * Best-effort client IP. Behind Fly's proxy `Fly-Client-IP` is set by the
- * proxy itself; `X-Forwarded-For` / `X-Real-IP` cover other proxies. With no
- * proxy header, fall back to the socket address from @hono/node-server. A
- * client can spoof the forwarded headers when it reaches the server directly,
- * which is why the per-token rule exists as well.
+ * Best-effort client IP. On Vercel, `X-Forwarded-For` is set by Vercel's edge (a client's own
+ * value is overwritten); `X-Real-IP` covers other proxies. With no proxy header, fall back to the
+ * socket address from @hono/node-server. A client can spoof the forwarded headers when it reaches
+ * the server directly, which is why the per-token rule exists as well.
  */
 export function clientIp(c: Context): string {
-  const fly = c.req.header('fly-client-ip')?.trim();
-  if (fly) return fly;
   const xff = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
   if (xff) return xff;
   const real = c.req.header('x-real-ip')?.trim();

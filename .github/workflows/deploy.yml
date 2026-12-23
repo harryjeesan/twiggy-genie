@@ -11,10 +11,13 @@ name: deploy
 # that trigger only covers releases published by hand. workflow_dispatch
 # allows a manual (re)deploy of any ref.
 #
-# No hosting accounts exist yet. GHCR only needs GITHUB_TOKEN, so the image
-# job always runs for real. Every later job checks its secrets in a first
-# step and skips the rest with a notice, so nothing fails before the
-# accounts (Fly.io, Vercel, Neon) exist.
+# Hosting is Vercel: its GitHub integration deploys the server (container from
+# Dockerfile.vercel) and Genie (apps/web) to production on every push to main,
+# and rolls back from the Vercel dashboard. This workflow publishes the server
+# image to GHCR (only needs GITHUB_TOKEN, so it always runs), runs migrations
+# when DATABASE_URL is set for the environment, and smoke-tests the server when
+# STAGING_SERVER_URL / PRODUCTION_SERVER_URL is set. Jobs whose secrets are
+# missing skip with a notice.
 
 on:
   push:
@@ -175,114 +178,11 @@ jobs:
           node .github/scripts/run-if-defined.mjs db:migrate
           node .github/scripts/run-if-defined.mjs db:seed
 
-  deploy-server:
-    name: Deploy server to Fly.io
-    runs-on: ubuntu-latest
-    needs: [setup, build-and-push, migrate]
-    environment:
-      name: ${{ needs.setup.outputs.target }}
-      url: ${{ steps.deploy.outputs.url }}
-    outputs:
-      configured: ${{ steps.check.outputs.configured }}
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      FLY_APP: ${{ needs.setup.outputs.target == 'production' && secrets.FLY_APP_PRODUCTION || secrets.FLY_APP_STAGING }}
-    steps:
-      - name: Check Fly secrets
-        id: check
-        run: |
-          if [ -n "$FLY_API_TOKEN" ] && [ -n "$FLY_APP" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Fly deploy skipped: FLY_API_TOKEN / FLY_APP_${{ needs.setup.outputs.target == 'production' && 'PRODUCTION' || 'STAGING' }} not set."
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.check.outputs.configured == 'true'
-        with:
-          ref: ${{ needs.setup.outputs.ref }}
-
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: steps.check.outputs.configured == 'true'
-
-      - name: Stage runtime secrets
-        if: steps.check.outputs.configured == 'true'
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          if [ -n "$DATABASE_URL" ]; then
-            flyctl secrets set DATABASE_URL="$DATABASE_URL" --app "$FLY_APP" --stage
-          fi
-
-      - name: Deploy image
-        id: deploy
-        if: steps.check.outputs.configured == 'true'
-        run: |
-          flyctl deploy \
-            --app "$FLY_APP" \
-            --config fly.toml \
-            --image "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.setup.outputs.sha_tag }}" \
-            --env APP_VERSION="${{ needs.setup.outputs.version_tag || needs.setup.outputs.sha_tag }}" \
-            --strategy rolling \
-            --wait-timeout 300
-          echo "url=https://${FLY_APP}.fly.dev" >> "$GITHUB_OUTPUT"
-
-  deploy-web:
-    name: Deploy Genie web to Vercel
-    runs-on: ubuntu-latest
-    needs: [setup, deploy-server]
-    if: ${{ always() && needs.deploy-server.result == 'success' }}
-    environment: ${{ needs.setup.outputs.target }}
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-    steps:
-      - name: Check Vercel secrets
-        id: check
-        run: |
-          if [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Vercel deploy skipped: VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID not set."
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.check.outputs.configured == 'true'
-        with:
-          ref: ${{ needs.setup.outputs.ref }}
-
-      - uses: pnpm/action-setup@v4
-        if: steps.check.outputs.configured == 'true'
-
-      - uses: actions/setup-node@v4
-        if: steps.check.outputs.configured == 'true'
-        with:
-          node-version-file: '.nvmrc'
-          cache: pnpm
-
-      - name: Build and deploy (Vercel CLI, prebuilt)
-        # Run from the repo root; the Vercel project's Root Directory is
-        # apps/web, which `vercel pull` records locally.
-        if: steps.check.outputs.configured == 'true'
-        run: |
-          if [ "${{ needs.setup.outputs.target }}" = "production" ]; then
-            VENV=production; PROD=--prod
-          else
-            VENV=preview; PROD=
-          fi
-          npx --yes vercel@latest pull --yes --environment="$VENV" --token="$VERCEL_TOKEN"
-          npx --yes vercel@latest build $PROD --token="$VERCEL_TOKEN"
-          URL=$(npx --yes vercel@latest deploy --prebuilt $PROD --token="$VERCEL_TOKEN")
-          echo "::notice::Genie deployed to $URL"
-
   smoke-test:
     name: Smoke test deployed stack
     runs-on: ubuntu-latest
-    needs: [setup, deploy-server, deploy-web]
-    if: ${{ always() && needs.deploy-server.result == 'success' }}
+    needs: [setup, migrate]
+    if: ${{ always() && needs.migrate.result != 'failure' }}
     environment: ${{ needs.setup.outputs.target }}
     env:
       SERVER_URL: ${{ needs.setup.outputs.target == 'production' && secrets.PRODUCTION_SERVER_URL || secrets.STAGING_SERVER_URL }}
@@ -297,6 +197,11 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
+      - name: Wait for Vercel to serve this commit's server
+        if: env.SERVER_URL != ''
+        # Vercel deploys in parallel with this workflow; give it time to go live.
+        run: sleep 240
+
       - name: healthz, eval token, MCP tools, preview -> place round trip
         if: env.SERVER_URL != ''
         run: node .github/scripts/smoke.mjs "$SERVER_URL"
@@ -305,55 +210,3 @@ jobs:
         if: env.SERVER_URL == ''
         run: |
           echo "::notice::Smoke test skipped: no STAGING_SERVER_URL / PRODUCTION_SERVER_URL secret yet."
-
-  rollback-on-failure:
-    name: Redeploy previous image on failure
-    runs-on: ubuntu-latest
-    needs: [setup, build-and-push, migrate, deploy-server, deploy-web, smoke-test]
-    if: ${{ always() && needs.deploy-server.result == 'success' && contains(needs.*.result, 'failure') }}
-    environment: ${{ needs.setup.outputs.target }}
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      FLY_APP: ${{ needs.setup.outputs.target == 'production' && secrets.FLY_APP_PRODUCTION || secrets.FLY_APP_STAGING }}
-    steps:
-      - name: Check Fly secrets
-        id: check
-        run: |
-          if [ -n "$FLY_API_TOKEN" ] && [ -n "$FLY_APP" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Rollback skipped: FLY_API_TOKEN / FLY_APP_* not set."
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.check.outputs.configured == 'true'
-        with:
-          ref: ${{ needs.setup.outputs.ref }}
-          fetch-depth: 0
-
-      - name: Find previous image tag
-        id: prev
-        if: steps.check.outputs.configured == 'true'
-        run: |
-          if [ "${{ needs.setup.outputs.target }}" = "production" ]; then
-            prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
-          else
-            prev_sha=$(git rev-parse HEAD^ 2>/dev/null || true)
-            prev=${prev_sha:+sha-${prev_sha::12}}
-          fi
-          echo "tag=$prev" >> "$GITHUB_OUTPUT"
-          echo "previous image tag: ${prev:-<none>}"
-
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: steps.check.outputs.configured == 'true' && steps.prev.outputs.tag != ''
-
-      - name: Redeploy previous image
-        if: steps.check.outputs.configured == 'true' && steps.prev.outputs.tag != ''
-        run: |
-          echo "Deploy failed; redeploying ${{ steps.prev.outputs.tag }} to $FLY_APP."
-          flyctl deploy \
-            --app "$FLY_APP" \
-            --config fly.toml \
-            --image "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.prev.outputs.tag }}" \
-            --strategy immediate

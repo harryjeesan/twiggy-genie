@@ -2,7 +2,7 @@
  * Real Postgres connection via node-postgres + Drizzle. Works against the local
  * docker-compose Postgres (dev/CI) and against Neon (Neon speaks standard Postgres
  * wire protocol over `pg`, so no separate serverless driver is required for this
- * server, which runs as a long-lived Fly.io process rather than an edge function).
+ * server, which runs as a Node container on Vercel rather than an edge function).
  */
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';

@@ -7,6 +7,5 @@
   "functions": {
     "app/api/chat/route.ts": { "maxDuration": 60 },
     "app/api/orders/[id]/stream/route.ts": { "maxDuration": 60 }
-  },
-  "git": { "deploymentEnabled": false }
+  }
 }

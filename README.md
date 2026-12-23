@@ -280,7 +280,6 @@ docs/               PLAN.md (the original plan)
 ARCHITECTURE.md     design, guardrails, ask-vs-act policy, eval learnings
 .github/            ci, pr-title, preview, eval, release, deploy, security workflows
 Dockerfile.vercel   server container for Vercel (build context = repo root)
-fly.toml            alternative Fly.io config for the server
 ```
 
 ## Development

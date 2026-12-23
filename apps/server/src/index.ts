@@ -29,7 +29,7 @@ app.get('/healthz', (c) =>
 // Eval endpoint switch (audit M4). The graders' tests need POST
 // /api/eval/token, so it is ON by default. Production can turn it off after
 // grading with EVAL_ENDPOINT_ENABLED=false (EVAL_ENABLED, the older name used
-// by fly.toml and docs/PLAN.md, is honoured as a fallback). Checked per
+// in docs/PLAN.md, is honoured as a fallback). Checked per
 // request, so it covers both mounts: /api/eval and the /api/v1/eval alias.
 // ---------------------------------------------------------------------------
 export function isEvalEndpointEnabled(): boolean {

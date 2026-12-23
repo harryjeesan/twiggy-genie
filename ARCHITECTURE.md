@@ -228,14 +228,14 @@ Two other runs changed the system itself:
   (`Dockerfile.vercel`, the same image as `apps/server/Dockerfile`) in one project, Genie
   (`apps/web`) in another, and Postgres is Neon from the Vercel Marketplace. The server is
   stateless: carts, previews, orders and chat state are all in Postgres, so scale-to-zero and
-  several instances are safe. `fly.toml` and the Fly jobs in `deploy`/`preview` are kept as an
-  alternative host; they skip without Fly secrets.
+  several instances are safe. Vercel builds a preview of both projects for every branch and
+  deploys production on every push to `main`.
 - **Workflows:** `ci` (lint, typecheck, unit, integration, MCP traps, build, live smoke,
   the server container built and probed, Playwright), `pr-title` (conventional commits), `security` (CodeQL, Gitleaks, `pnpm audit`),
-  `preview` (per-PR Neon branch, Fly app and Vercel preview), `eval` (nightly and on label),
+  `preview` (per-PR Neon branch), `eval` (nightly and on label),
   `release` (release-please) and `deploy`.
 - **Versioning:** conventional commits drive release-please. A merged release PR tags
-  `vX.Y.Z`, which deploys to production. `/healthz` and the MCP `serverInfo` report the
+  `vX.Y.Z`; merging it pushes to `main`, which Vercel deploys to production. `/healthz` and the MCP `serverInfo` report the
   version, so every deployment traces back to a tag.
 
 ## Limits and trade-offs
