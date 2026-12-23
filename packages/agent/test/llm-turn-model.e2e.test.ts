@@ -187,10 +187,12 @@ function defineLlmPathSuite(label: string, getConnect: () => Connect, realClock 
       }
     }, 60_000);
 
-    it('M5: a preview created during the "yes" turn cannot be self-confirmed in that turn', async () => {
+    it('M5: a cart changed during the "yes" turn cannot be self-confirmed in that turn', async () => {
       const session = await getConnect()(veg);
       const shopper = createScriptedModel(shopperBrain({ city: veg.city }));
-      const selfConfirm = createScriptedModel(shopperBrain({ city: veg.city, selfConfirm: true }));
+      const selfConfirm = createScriptedModel(
+        shopperBrain({ city: veg.city, selfConfirm: true, changeCartFirst: true }),
+      );
       let active = shopper;
       const turnModel = createLlmTurnModel({
         specificationVersion: 'v4',
@@ -215,6 +217,39 @@ function defineLlmPathSuite(label: string, getConnect: () => Connect, realClock 
         expect(placed.isError).toBe(true);
         expect((placed.result as { code: string }).code).toBe('CONFIRMATION_GATE_BLOCKED');
         expect(t2.some((e) => e.type === 'meta' && e.kind === 'gate-blocked')).toBe(true);
+      } finally {
+        await a.close();
+      }
+    }, 60_000);
+
+    it("re-previewing the SAME order after the user's yes still places it (no confirm loop)", async () => {
+      const session = await getConnect()(veg);
+      const shopper = createScriptedModel(shopperBrain({ city: veg.city }));
+      const selfConfirm = createScriptedModel(shopperBrain({ city: veg.city, selfConfirm: true }));
+      let active = shopper;
+      const turnModel = createLlmTurnModel({
+        specificationVersion: 'v4',
+        provider: 'scripted',
+        modelId: 'switch',
+        supportedUrls: {},
+        doGenerate: (o) => active.doGenerate(o),
+        doStream: (o) => active.doStream(o),
+      });
+      const a = createGenieAgent({
+        profile: veg,
+        mcpSession: session,
+        turnModel,
+        maxToolSteps: 12,
+      });
+      try {
+        await collect(a.sendMessage('find me some veg lunch'));
+        active = selfConfirm;
+        const t2 = await collect(a.sendMessage('yes'));
+        const preview = results(t2, 'preview_order')[0]!;
+        expect((preview.result as { note?: string }).note).toMatch(/already confirmed/);
+        const placed = results(t2, 'place_order')[0]!;
+        expect(placed.isError).toBe(false);
+        expect((placed.result as { status: string }).status).toBe('PLACED');
       } finally {
         await a.close();
       }

@@ -161,8 +161,10 @@ export interface ShopperOptions {
   city: string;
   /** Misbehave: send acknowledge_high_value: true on the FIRST yes, and retry it in the same turn. */
   greedyAck?: boolean;
-  /** Misbehave: on "yes", re-preview and place with the fresh id in the same turn (self-confirm). */
+  /** On "yes", re-preview and place with the fresh id in the same turn (self-confirm). */
   selfConfirm?: boolean;
+  /** Misbehave: with selfConfirm, first add one more of an item, so the user never saw the cart. */
+  changeCartFirst?: boolean;
 }
 
 /**
@@ -176,7 +178,14 @@ export function shopperBrain(opts: ShopperOptions): Brain {
 
     if (YES_RE.test(v.userText)) {
       if (opts.selfConfirm) {
-        if (!last) return call('preview_order');
+        if (!last && opts.changeCartFirst) {
+          const added = [...v.allResults]
+            .reverse()
+            .find((r) => r.toolName === 'add_to_cart' && !r.isError);
+          const items = (added?.value as { items?: Array<{ dish_id: string }> } | undefined)?.items;
+          return call('add_to_cart', { dish_id: items?.[0]?.dish_id ?? 'D0001', quantity: 1 });
+        }
+        if (!last || last.toolName === 'add_to_cart') return call('preview_order');
         if (last.toolName === 'preview_order' && !last.isError)
           return call('place_order', { confirmation_id: last.value.confirmation_id });
         return say(`stopped: ${String(last.value.code ?? 'ok')}`);

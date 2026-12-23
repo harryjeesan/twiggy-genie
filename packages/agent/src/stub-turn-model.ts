@@ -26,6 +26,7 @@ import {
   CANCELLABLE_STATUSES,
   markAwaitingHighValueAck,
   recordPreviewShown,
+  previewFingerprint,
   shouldAcknowledgeHighValue,
   type ConfirmationGateState,
 } from './policy/confirmation-gate';
@@ -102,7 +103,7 @@ export function createStubTurnModel(opts: StubTurnModelOptions): TurnModel {
       requires_high_value_ack: boolean;
       warnings?: string[];
     };
-    recordPreviewShown(gateState, p.confirmation_id);
+    recordPreviewShown(gateState, p.confirmation_id, previewFingerprint(p));
     const highValueNote = p.requires_high_value_ack
       ? ` This is over ₹2,000, so I'll need a second explicit yes before placing it.`
       : '';
