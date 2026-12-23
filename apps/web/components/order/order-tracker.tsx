@@ -3,11 +3,21 @@
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
 interface TrackState {
   status: string;
   timeline?: Array<{ status: string; at: string }>;
   eta_remaining_minutes?: number;
+  /** When the order goes out for delivery; cancelling is possible until then. */
+  cancellable_until?: string;
+}
+
+const CANCELLABLE = new Set(['PLACED', 'ACCEPTED', 'PREPARING']);
+
+function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 const STATUS_VARIANT: Record<
@@ -25,6 +35,10 @@ const STATUS_VARIANT: Record<
 /** Order tracker fed by SSE (docs/PLAN.md G3), via /api/orders/[id]/stream. */
 export function OrderTracker({ orderId }: { orderId: string }) {
   const [state, setState] = useState<TrackState | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [confirming, setConfirming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   useEffect(() => {
     const source = new EventSource(`/api/orders/${orderId}/stream`);
@@ -38,6 +52,38 @@ export function OrderTracker({ orderId }: { orderId: string }) {
     source.onerror = () => source.close();
     return () => source.close();
   }, [orderId]);
+
+  const deadline = state?.cancellable_until ? Date.parse(state.cancellable_until) : NaN;
+  const remainingMs = deadline - now;
+  const canCancel =
+    !!state && CANCELLABLE.has(state.status) && Number.isFinite(remainingMs) && remainingMs > 0;
+
+  useEffect(() => {
+    if (!state?.cancellable_until || !CANCELLABLE.has(state.status)) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [state?.cancellable_until, state?.status]);
+
+  async function cancelOrder() {
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+        method: 'POST',
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setCancelError(body.error ?? 'Could not cancel the order. Please try again.');
+        return;
+      }
+      setState((s) => (s ? { ...s, status: 'CANCELLED', cancellable_until: undefined } : s));
+    } catch {
+      setCancelError('Could not reach the server. Please try again.');
+    } finally {
+      setCancelling(false);
+      setConfirming(false);
+    }
+  }
 
   return (
     <Card>
@@ -54,9 +100,11 @@ export function OrderTracker({ orderId }: { orderId: string }) {
           <p>Connecting…</p>
         ) : (
           <>
-            {typeof state.eta_remaining_minutes === 'number' && state.status !== 'DELIVERED' && (
-              <p>ETA ~{state.eta_remaining_minutes} min remaining</p>
-            )}
+            {typeof state.eta_remaining_minutes === 'number' &&
+              state.status !== 'DELIVERED' &&
+              state.status !== 'CANCELLED' && (
+                <p>ETA ~{state.eta_remaining_minutes} min remaining</p>
+              )}
             <ul className="flex flex-col gap-0.5 text-xs">
               {state.timeline?.map((t) => (
                 <li key={t.status} className="flex justify-between">
@@ -65,6 +113,35 @@ export function OrderTracker({ orderId }: { orderId: string }) {
                 </li>
               ))}
             </ul>
+            {canCancel &&
+              (confirming ? (
+                <div className="flex flex-col gap-2 rounded-md border border-border p-2">
+                  <p className="text-foreground">Cancel this order?</p>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={cancelling}
+                      onClick={cancelOrder}
+                    >
+                      {cancelling ? 'Cancelling…' : 'Yes, cancel'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={cancelling}
+                      onClick={() => setConfirming(false)}
+                    >
+                      Keep it
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={() => setConfirming(true)}>
+                  Cancel order ({formatCountdown(remainingMs)} left)
+                </Button>
+              ))}
+            {cancelError && <p className="text-xs text-destructive">{cancelError}</p>}
           </>
         )}
       </CardContent>

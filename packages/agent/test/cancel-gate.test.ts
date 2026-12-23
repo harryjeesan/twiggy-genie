@@ -118,4 +118,31 @@ describe('cancel_order needs a confirmation', () => {
       await agent.close();
     }
   }, 60_000);
+
+  it('Cancel button: agent.cancelOrder cancels at once, clears a pending question, and cancels once', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
+    });
+    try {
+      await collect(agent.sendMessage('veg lunch under 400'));
+      const placed = await collect(agent.sendMessage('yes'));
+      const orderId = (results(placed, 'place_order')[0]?.result as { order_id: string }).order_id;
+
+      await collect(agent.sendMessage('cancel my order'));
+      expect(agent.gateState.pendingCancel?.orderId).toBe(orderId);
+
+      const done = await agent.cancelOrder(orderId);
+      expect(done.isError).toBe(false);
+      expect(done.data.status).toBe('CANCELLED');
+      expect(agent.gateState.pendingCancel).toBeUndefined();
+
+      const again = await agent.cancelOrder(orderId);
+      expect(again.isError).toBe(true);
+      expect(again.data.code).toBe('ORDER_NOT_CANCELLABLE');
+    } finally {
+      await agent.close();
+    }
+  }, 60_000);
 });
