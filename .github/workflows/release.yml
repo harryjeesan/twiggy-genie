@@ -1,15 +1,16 @@
 name: release
 
 # docs/PLAN.md: "push to main -> release-please opens or updates the
-# release PR; on merge creates tag, GitHub Release, CHANGELOG", and the
-# tag triggers the production deploy.
+# release PR; on merge creates tag, GitHub Release, CHANGELOG". Merging the
+# release PR pushes to main, which Vercel deploys to production; the tag then
+# runs the deploy workflow (GHCR image vX.Y.Z, migrations, smoke test).
 # One product version for the whole repo (release-type: simple), driven by
 # conventional commits: fix -> patch, feat -> minor, "!"/BREAKING CHANGE ->
 # major (pre-1.0, feat bumps minor: 0.0.0 -> 0.1.0). Config:
 # release-please-config.json / .release-please-manifest.json.
 #
 # A release created with GITHUB_TOKEN does not trigger other workflows'
-# `release: published`, so production deploy and the release eval gate are
+# `release: published`, so the deploy workflow and the release eval gate are
 # called from here directly.
 
 on:
