@@ -16,6 +16,20 @@ import * as schema from './schema.js';
  */
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 
+/**
+ * node-postgres already treats `sslmode=require` (Neon's default) as `verify-full`, and logs a
+ * warning on every start saying so. Spelling it as `verify-full` keeps the same, stricter
+ * behaviour without the warning. Other modes, and URLs that opt into libpq semantics, are left
+ * as they are.
+ */
+export function normalizeSslMode(connectionString: string): string {
+  if (/[?&]uselibpqcompat=/i.test(connectionString)) return connectionString;
+  return connectionString.replace(
+    /([?&]sslmode=)(require|prefer|verify-ca)(?=&|$)/i,
+    '$1verify-full',
+  );
+}
+
 let pool: pg.Pool | undefined;
 let db: Db | undefined;
 
@@ -29,7 +43,7 @@ export function getDb(): Db {
         'to the in-memory repository when DATABASE_URL is unset.',
     );
   }
-  pool = new pg.Pool({ connectionString });
+  pool = new pg.Pool({ connectionString: normalizeSslMode(connectionString) });
   db = drizzle(pool, { schema });
   return db;
 }
