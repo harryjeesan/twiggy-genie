@@ -13,7 +13,6 @@ async function main(): Promise<void> {
   const selection = parseDriverArgs();
   const driver = createDriver(selection);
 
-  // eslint-disable-next-line no-console
   console.log(
     `Running ${TRAP_TASKS.length} trap tasks against the ${selection.kind} driver${selection.kind === 'real' ? ` (${selection.baseUrl})` : ''}...`,
   );
@@ -32,14 +31,11 @@ async function main(): Promise<void> {
     const mdFile = writeMarkdownReport(report, prefix);
 
     for (const t of results) {
-      // eslint-disable-next-line no-console
       console.log(
         `${t.passed ? 'PASS' : 'FAIL'} ${t.task.id}${t.passed ? '' : ` — ${t.failureReason}`}`,
       );
     }
-    // eslint-disable-next-line no-console
     console.log(`Trap pass rate: ${(passRate * 100).toFixed(1)}% (${passed}/${results.length})`);
-    // eslint-disable-next-line no-console
     console.log(`Wrote ${jsonFile}\nWrote ${mdFile}`);
 
     if (passRate < 1) process.exitCode = 1;
@@ -49,7 +45,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error);
   process.exitCode = 1;
 });

@@ -27,7 +27,6 @@ async function main(): Promise<void> {
   const driver = createDriver(selection);
   const intents = suite === 'hinglish' ? loadHinglishIntents() : loadIntents();
 
-  // eslint-disable-next-line no-console
   console.log(
     `Running ${intents.length} ${suite} against the ${selection.kind} driver${selection.kind === 'real' ? ` (${selection.baseUrl})` : ''}...`,
   );
@@ -53,16 +52,12 @@ async function main(): Promise<void> {
     const mdFile = writeMarkdownReport(report, prefix);
 
     for (const r of results) {
-      // eslint-disable-next-line no-console
       console.log(
         `${r.success ? 'PASS' : 'FAIL'} #${r.intent.id} tools=${r.toolCallCount} ${r.successDetail ?? ''}`,
       );
     }
-    // eslint-disable-next-line no-console
     console.log(`Task success: ${(metrics.taskSuccessRate * 100).toFixed(1)}%`);
-    // eslint-disable-next-line no-console
     console.log(`Constraint violations: ${metrics.constraintViolationCount}`);
-    // eslint-disable-next-line no-console
     console.log(`Wrote ${jsonFile}\nWrote ${mdFile}`);
 
     if (metrics.constraintViolationCount > 0) process.exitCode = 1;
@@ -72,7 +67,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error);
   process.exitCode = 1;
 });
