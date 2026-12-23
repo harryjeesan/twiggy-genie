@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ToolTrace, type TraceEntry } from '@/components/chat/tool-trace';
+import { MicButton } from '@/components/chat/mic-button';
 import { cn } from '@/lib/utils';
 import type { AgentEvent, PreviewOrderOutput } from '@twiggy/agent';
 
@@ -77,6 +78,7 @@ export const ChatPanel = forwardRef<
     },
   ]);
   const [input, setInput] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
 
   // G2 memory: offer "your usual from X" once, on session start.
   useEffect(() => {
@@ -255,6 +257,11 @@ export const ChatPanel = forwardRef<
         ))}
         <div ref={endRef} />
       </div>
+      {voiceError && (
+        <p role="status" className="border-t border-border px-3 pt-2 text-xs text-destructive">
+          {voiceError}
+        </p>
+      )}
       <form
         className="flex gap-2 border-t border-border p-3"
         onSubmit={(e) => {
@@ -269,6 +276,14 @@ export const ChatPanel = forwardRef<
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={busy}
+        />
+        <MicButton
+          disabled={busy}
+          onTranscript={(text) => {
+            setVoiceError(null);
+            setInput(text.slice(0, 2000));
+          }}
+          onError={setVoiceError}
         />
         <Button type="submit" disabled={busy || !input.trim()}>
           Send
