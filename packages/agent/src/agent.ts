@@ -46,6 +46,12 @@ export interface GenieAgent {
   getHistory(): ChatTurnMessage[];
   /** Read-only, ungated passthrough -- safe for UI polling (order tracker SSE) outside the chat/gate flow. */
   trackOrder(orderId: string): Promise<unknown>;
+  /**
+   * Cancels an order from the UI's Cancel button, which is its own confirmation, so the chat's
+   * "Cancel order X?" question is skipped. The server still refuses once the order is out for
+   * delivery. Returns the tool result: `isError` with `{code, message}` when refused.
+   */
+  cancelOrder(orderId: string): Promise<{ isError: boolean; data: Record<string, unknown> }>;
   /** G2: "your usual from X" suggestion for the session start, or undefined when there's no history. */
   getSessionGreeting(): Promise<UsualSuggestion | undefined>;
   /** Read-only introspection for the UI/evals, e.g. "has a preview been shown?". */
@@ -299,6 +305,16 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
     trackOrder: async (orderId: string) => {
       const result = await opts.mcpSession.callTool('track_order', { order_id: orderId });
       return result.data;
+    },
+    cancelOrder: async (orderId: string) => {
+      const result = await opts.mcpSession.callTool('cancel_order', {
+        order_id: orderId,
+        reason: 'Cancelled with the Cancel button',
+      });
+      if (!result.isError && gateState.pendingCancel?.orderId === orderId) {
+        gateState.pendingCancel = undefined;
+      }
+      return result;
     },
     getSessionGreeting: getUsual,
     close: () => opts.mcpSession.close(),

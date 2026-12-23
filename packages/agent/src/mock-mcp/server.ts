@@ -563,7 +563,7 @@ function buildServer(token: string) {
       const sim = Number(process.env.SIM_SPEED ?? '30');
       const elapsedMin = ((clock() - order.placedAt) / 60000) * sim;
       const { status } = deriveStatus(order, elapsedMin);
-      if (status === 'OUT_FOR_DELIVERY' || status === 'DELIVERED') {
+      if (status === 'OUT_FOR_DELIVERY' || status === 'DELIVERED' || status === 'CANCELLED') {
         return toolError('ORDER_NOT_CANCELLABLE', `Order is already ${status}`);
       }
       order.cancelledAt = clock();

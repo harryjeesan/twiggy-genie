@@ -13,6 +13,7 @@
  * request body — a tool/route can never act as another user.
  */
 import {
+  canCancel,
   checkCancellable,
   checkAllergen,
   checkBudgetWarning,
@@ -744,11 +745,15 @@ export async function trackOrder(
     simSpeed,
   );
   const elapsed = timeline.milestones.filter((m) => now.getTime() >= m.at.getTime());
+  const outForDelivery = timeline.milestones.find((m) => m.status === 'OUT_FOR_DELIVERY');
   return {
     order_id: order.id,
     status: timeline.currentStatus,
     timeline: elapsed.map((m) => ({ status: m.status, at: m.at.toISOString() })),
     eta_remaining_minutes: Math.round(timeline.etaRemainingMinutes),
+    ...(canCancel(timeline.currentStatus) && outForDelivery
+      ? { cancellable_until: outForDelivery.at.toISOString() }
+      : {}),
     ...orderDetail(order),
   };
 }

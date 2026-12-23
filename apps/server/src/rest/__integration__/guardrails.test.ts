@@ -265,6 +265,23 @@ describe('cancel window', () => {
     expect(again.body.code).toBe('ORDER_NOT_CANCELLABLE');
   });
 
+  it('reports when the cancel window closes, and drops it once out for delivery', async () => {
+    const u = await newUser(app);
+    const { orderId } = await place(u);
+    const before = await u.call('GET', `/orders/${orderId}`, { at: minutesAfter(NOON, 1) });
+    const until = before.body.cancellable_until as string;
+    expect(typeof until).toBe('string');
+    const deadline = Date.parse(until);
+
+    const justBefore = await u.call('GET', `/orders/${orderId}`, { at: new Date(deadline - 1000) });
+    expect(justBefore.body.status).toMatch(/PLACED|ACCEPTED|PREPARING/);
+    expect(justBefore.body.cancellable_until).toBe(until);
+
+    const atDeadline = await u.call('GET', `/orders/${orderId}`, { at: new Date(deadline) });
+    expect(atDeadline.body.status).toBe('OUT_FOR_DELIVERY');
+    expect(atDeadline.body.cancellable_until).toBeUndefined();
+  });
+
   it('refuses with ORDER_NOT_CANCELLABLE once out for delivery', async () => {
     const u = await newUser(app);
     const { orderId, prepMinutes } = await place(u);
