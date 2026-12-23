@@ -22,6 +22,8 @@ import {
   clearPreview,
   isAffirmative,
   isCancelConfirmation,
+  cancelQuestion,
+  CANCELLABLE_STATUSES,
   markAwaitingHighValueAck,
   recordPreviewShown,
   shouldAcknowledgeHighValue,
@@ -205,12 +207,19 @@ export function createStubTurnModel(opts: StubTurnModelOptions): TurnModel {
           return;
         }
         if (CANCEL_RE.test(text)) {
+          const tracked = await callTool('track_order', { order_id: lastOrderId });
+          const status = tracked.isError ? undefined : (tracked.data.status as string | undefined);
+          if (status && !CANCELLABLE_STATUSES.has(status)) {
+            yield {
+              type: 'text-delta',
+              text: `Order ${lastOrderId.slice(0, 8)} is already ${status} and can no longer be cancelled.`,
+            };
+            yield { type: 'done' };
+            return;
+          }
           // Never cancel on the first ask: confirm in the next message (same rule as the LLM path).
           gateState.pendingCancel = { orderId: lastOrderId, atTurn: gateState.userTurn };
-          yield {
-            type: 'text-delta',
-            text: `Cancel order ${lastOrderId.slice(0, 8)}? Reply yes to confirm.`,
-          };
+          yield { type: 'text-delta', text: cancelQuestion(lastOrderId, status) };
         } else {
           const res = yield* callAndEmit('track_order', { order_id: lastOrderId });
           const t = res.data as {

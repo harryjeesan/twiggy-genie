@@ -127,6 +127,11 @@ export function OrderTracker({ orderId }: { orderId: string }) {
               (confirming ? (
                 <div className="flex flex-col gap-2 rounded-md border border-border p-2">
                   <p className="text-foreground">Cancel this order?</p>
+                  {state.status === 'PREPARING' && (
+                    <p className="rounded bg-warning/15 px-2 py-1 text-xs text-foreground">
+                      The restaurant has started cooking it, so you may be charged.
+                    </p>
+                  )}
                   <div className="flex gap-2">
                     <Button
                       size="sm"

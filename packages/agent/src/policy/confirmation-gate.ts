@@ -58,12 +58,30 @@ export interface ConfirmationGateState {
  * before cancelling. An McpToolError so the model sees structured
  * `{code, message, hint}` like any other tool error.
  */
+/** Shown when cancelling an order the restaurant is already cooking (still allowed). */
+export const PREPARING_CANCEL_WARNING =
+  'The restaurant has started cooking it, so you may be charged.';
+
+/** Statuses in which an order can still be cancelled (mirrors the server's rule). */
+export const CANCELLABLE_STATUSES: ReadonlySet<string> = new Set([
+  'PLACED',
+  'ACCEPTED',
+  'PREPARING',
+]);
+
+/** The question Genie asks before cancelling, with the cooking warning while PREPARING. */
+export function cancelQuestion(orderId: string, status?: string): string {
+  const warning = status === 'PREPARING' ? ` ${PREPARING_CANCEL_WARNING}` : '';
+  return `Cancel order ${orderId.slice(0, 8)}?${warning} Reply yes to confirm.`;
+}
+
 export class CancelConfirmationRequiredError extends McpToolError {
-  constructor(orderId: string) {
+  constructor(orderId: string, status?: string) {
     super('cancel_order', {
       code: 'CANCEL_CONFIRMATION_REQUIRED',
       message: `Cancelling order ${orderId} needs the user's confirmation first.`,
-      hint: `Ask the user: "Cancel order ${orderId.slice(0, 8)}? Reply yes to confirm." Then wait for their reply; call cancel_order again only after they confirm.`,
+      ...(status ? { status } : {}),
+      hint: `Ask the user exactly: "${cancelQuestion(orderId, status)}" Then wait for their reply; call cancel_order again only after they confirm.`,
     });
     this.name = 'CancelConfirmationRequiredError';
   }
@@ -238,6 +256,22 @@ function errorCode(err: unknown): string | undefined {
  * Tools are expected to be normalized (`normalizeMcpTools`): `execute`
  * returns parsed data and throws an error carrying `code` on tool errors.
  */
+/** Best effort: the order's status via track_order, or undefined if it can't be read. */
+async function currentStatus(
+  tools: ToolSet,
+  orderId: string,
+  options: unknown,
+): Promise<string | undefined> {
+  const track = tools.track_order as ExecutableTool | undefined;
+  if (!track || typeof track.execute !== 'function') return undefined;
+  try {
+    const data = (await track.execute({ order_id: orderId }, options)) as { status?: unknown };
+    return typeof data?.status === 'string' ? data.status : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function withConfirmationGate(
   tools: ToolSet,
   gateState: ConfirmationGateState,
@@ -289,8 +323,14 @@ export function withConfirmationGate(
       execute: async (input: { order_id: string }, options: unknown) => {
         const orderId = String(input?.order_id ?? '');
         if (!canCancelOrder(gateState, orderId)) {
+          const status = await currentStatus(tools, orderId, options);
+          // Too late to cancel: let the server say so instead of asking a pointless question.
+          if (status && !CANCELLABLE_STATUSES.has(status)) {
+            gateState.pendingCancel = undefined;
+            return originalExecute(input, options);
+          }
           gateState.pendingCancel = { orderId, atTurn: gateState.userTurn };
-          throw new CancelConfirmationRequiredError(orderId);
+          throw new CancelConfirmationRequiredError(orderId, status);
         }
         gateState.pendingCancel = undefined;
         return originalExecute(input, options);
