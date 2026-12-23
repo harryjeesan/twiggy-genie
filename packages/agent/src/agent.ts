@@ -8,6 +8,7 @@
 import {
   buildAvailableTools,
   createConfirmationGateState,
+  clearPreview,
   recordUserMessage,
   type ConfirmationGateState,
 } from './policy/confirmation-gate';
@@ -45,6 +46,10 @@ export function cancelledNote(orderId: string): string {
   return `Order ${orderId.slice(0, 8)} has been cancelled.`;
 }
 
+/** Genie's reply recorded after the user edits the cart with the cart panel's buttons. */
+export const cartEditedNote =
+  'Noted, your cart is updated. I will preview the order again before placing it.';
+
 export interface GenieAgent {
   sendMessage(text: string): AsyncIterable<AgentEvent>;
   getCart(): Promise<Cart>;
@@ -57,6 +62,11 @@ export interface GenieAgent {
    * delivery. Returns the tool result: `isError` with `{code, message}` when refused.
    */
   cancelOrder(orderId: string): Promise<{ isError: boolean; data: Record<string, unknown> }>;
+  /**
+   * Tells Genie the user changed the cart with the cart panel's buttons (outside the chat).
+   * Any order preview is dropped, so the next order needs a fresh preview and a fresh yes.
+   */
+  noteCartEdited(summary: string): Promise<void>;
   /** G2: "your usual from X" suggestion for the session start, or undefined when there's no history. */
   getSessionGreeting(): Promise<UsualSuggestion | undefined>;
   /** Read-only introspection for the UI/evals, e.g. "has a preview been shown?". */
@@ -328,6 +338,13 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
         (await getTurnModel()).recordExchange?.(user, assistant);
       }
       return result;
+    },
+    noteCartEdited: async (summary: string) => {
+      clearPreview(gateState);
+      const user = `(I changed my cart with the cart buttons: ${summary}.)`;
+      const assistant = cartEditedNote;
+      history.push({ role: 'user', content: user }, { role: 'assistant', content: assistant });
+      (await getTurnModel()).recordExchange?.(user, assistant);
     },
     getSessionGreeting: getUsual,
     close: () => opts.mcpSession.close(),

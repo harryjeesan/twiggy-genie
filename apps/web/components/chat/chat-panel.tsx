@@ -65,9 +65,11 @@ export const ChatPanel = forwardRef<
     onOrderPlaced: (orderId: string) => void;
     /** The first "yes" on an order over ₹2,000 was answered with "confirm again". */
     onHighValueAckNeeded?: () => void;
+    /** Genie started or finished answering. */
+    onBusyChange?: (busy: boolean) => void;
   }
 >(function ChatPanel(
-  { onCartMightHaveChanged, onPreview, onOrderPlaced, onHighValueAckNeeded },
+  { onCartMightHaveChanged, onPreview, onOrderPlaced, onHighValueAckNeeded, onBusyChange },
   ref,
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -104,6 +106,9 @@ export const ChatPanel = forwardRef<
     };
   }, []);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   const endRef = useRef<HTMLDivElement>(null);
 
   function addAssistantNote(text: string) {

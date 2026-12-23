@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { getExistingSession, SESSION_COOKIE } from '@/lib/genie-session';
 import { jsonResponse } from '@/lib/http';
+import { handleCartEdit } from '@/lib/cart-edit';
 
 export const runtime = 'nodejs';
 
@@ -20,4 +21,9 @@ export async function GET(request: NextRequest) {
   }
   const cart = await entry.agent.getCart();
   return jsonResponse(cart);
+}
+
+/** The cart panel's "Clear cart" button. */
+export async function DELETE(request: NextRequest) {
+  return handleCartEdit(request, { kind: 'clear' });
 }

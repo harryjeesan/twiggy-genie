@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectToMcpServer } from '../src/mcp-client';
-import { createGenieAgent } from '../src/agent';
+import { cartEditedNote, createGenieAgent } from '../src/agent';
 import { createLlmTurnModel } from '../src/llm-turn-model';
 import { isCancelConfirmation } from '../src/policy/confirmation-gate';
 import type { AgentEvent, AgentToolResultEvent } from '../src/events';
@@ -224,6 +224,33 @@ describe('cancel_order needs a confirmation', () => {
       const again = await agent.cancelOrder(orderId);
       expect(again.isError).toBe(true);
       expect(again.data.code).toBe('ORDER_NOT_CANCELLABLE');
+    } finally {
+      await agent.close();
+    }
+  }, 60_000);
+
+  it('cart buttons: noteCartEdited drops the preview, so a later "yes" places nothing', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
+    });
+    try {
+      await collect(agent.sendMessage('veg lunch under 400'));
+      expect(agent.gateState.lastPreview).toBeDefined();
+
+      await agent.noteCartEdited('removed Paneer Tikka');
+      expect(agent.gateState.lastPreview).toBeUndefined();
+      expect(agent.getHistory().slice(-2)).toEqual([
+        {
+          role: 'user',
+          content: '(I changed my cart with the cart buttons: removed Paneer Tikka.)',
+        },
+        { role: 'assistant', content: cartEditedNote },
+      ]);
+
+      const after = await collect(agent.sendMessage('yes'));
+      expect(results(after, 'place_order').filter((r) => !r.isError)).toHaveLength(0);
     } finally {
       await agent.close();
     }
