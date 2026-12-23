@@ -12,9 +12,10 @@ const MAX_RECORDING_MS = 45_000;
 type MicState = 'idle' | 'recording' | 'transcribing';
 
 /**
- * Voice input for the chat box. Tap to record, tap again to stop; the clip is turned into text
- * on our server and put in the message box for the user to check and send. Nothing is sent on
- * its own. Works in any browser with microphone access (no browser speech service needed).
+ * Voice input for the chat box, like browser dictation: tap and speak, and it stops by itself
+ * when you pause (or tap again to stop sooner). The clip is turned into text on our server and
+ * put in the message box for the user to check and send; nothing is sent on its own. Works in
+ * any browser with microphone access (no browser speech service needed).
  */
 export function MicButton({
   disabled,
@@ -28,6 +29,7 @@ export function MicButton({
 }) {
   const [supported, setSupported] = useState(false);
   const [state, setState] = useState<MicState>('idle');
+  const [level, setLevel] = useState(0);
   const recordingRef = useRef<WavRecording | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -42,7 +44,10 @@ export function MicButton({
   async function start() {
     onError(null);
     try {
-      recordingRef.current = await startWavRecording();
+      recordingRef.current = await startWavRecording({
+        onLevel: setLevel,
+        onAutoStop: () => void stop(),
+      });
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
       onError(
@@ -64,11 +69,12 @@ export function MicButton({
     const recording = recordingRef.current;
     recordingRef.current = null;
     if (!recording) return;
+    setLevel(0);
     setState('transcribing');
     try {
       const clip = await recording.stop();
       if (clip.size < 8_000) {
-        onError("Didn't catch that. Tap the mic, speak, then tap again to stop.");
+        onError("Didn't catch that. Tap the mic and speak.");
         return;
       }
       const res = await fetch('/api/transcribe', {
@@ -110,8 +116,13 @@ export function MicButton({
             : 'Speak your message'
       }
       aria-pressed={recording}
-      title={recording ? 'Tap to stop' : 'Speak your message'}
-      className={cn('px-3', recording && 'animate-pulse')}
+      title={recording ? 'Listening… pause to finish, or tap to stop' : 'Speak your message'}
+      className={cn('px-3 transition-shadow duration-75')}
+      style={
+        recording
+          ? { boxShadow: `0 0 0 ${2 + Math.round(level * 10)}px rgb(239 68 68 / 0.3)` }
+          : undefined
+      }
     >
       {state === 'transcribing' ? (
         <Loader2 className="size-4 animate-spin" />
