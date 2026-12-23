@@ -280,6 +280,14 @@ describe('cancel window', () => {
     const atDeadline = await u.call('GET', `/orders/${orderId}`, { at: new Date(deadline) });
     expect(atDeadline.body.status).toBe('OUT_FOR_DELIVERY');
     expect(atDeadline.body.cancellable_until).toBeUndefined();
+
+    const deliveredAt = Date.parse(before.body.estimated_delivery_at as string);
+    const beforeDelivery = await u.call('GET', `/orders/${orderId}`, {
+      at: new Date(deliveredAt - 1000),
+    });
+    expect(beforeDelivery.body.status).toBe('OUT_FOR_DELIVERY');
+    const delivered = await u.call('GET', `/orders/${orderId}`, { at: new Date(deliveredAt) });
+    expect(delivered.body.status).toBe('DELIVERED');
   });
 
   it('refuses with ORDER_NOT_CANCELLABLE once out for delivery', async () => {

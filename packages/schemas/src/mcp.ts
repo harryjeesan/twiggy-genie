@@ -286,6 +286,8 @@ export const TrackOrderOutputSchema = z.object({
   eta_remaining_minutes: z.number().int().nonnegative(),
   /** When the order goes OUT_FOR_DELIVERY and can no longer be cancelled. Absent once that has passed. */
   cancellable_until: TimestampSchema.optional(),
+  /** Wall-clock delivery time (eta_remaining_minutes is in simulated minutes when SIM_SPEED > 1). */
+  estimated_delivery_at: TimestampSchema.optional(),
   restaurant_id: RestaurantIdSchema.optional(),
   /** Order total in rupees. */
   total: RupeesSchema.optional(),

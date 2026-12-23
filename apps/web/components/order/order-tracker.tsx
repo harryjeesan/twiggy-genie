@@ -11,6 +11,8 @@ interface TrackState {
   eta_remaining_minutes?: number;
   /** When the order goes out for delivery; cancelling is possible until then. */
   cancellable_until?: string;
+  /** Wall-clock delivery time; preferred over eta_remaining_minutes, which is simulated time. */
+  estimated_delivery_at?: string;
 }
 
 const CANCELLABLE = new Set(['PLACED', 'ACCEPTED', 'PREPARING']);
@@ -68,11 +70,18 @@ export function OrderTracker({ orderId }: { orderId: string }) {
       ? Math.min(100, Math.max(0, (remainingMs / windowMs) * 100))
       : 100;
 
+  const finished = !state || state.status === 'DELIVERED' || state.status === 'CANCELLED';
   useEffect(() => {
-    if (!state?.cancellable_until || !CANCELLABLE.has(state.status)) return;
+    if (finished) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [state?.cancellable_until, state?.status]);
+  }, [finished]);
+
+  // Real minutes to delivery; the stream's eta_remaining_minutes is simulated time.
+  const deliveryAt = Date.parse(state?.estimated_delivery_at ?? '');
+  const etaMinutes = Number.isFinite(deliveryAt)
+    ? Math.max(0, Math.ceil((deliveryAt - now) / 60_000))
+    : state?.eta_remaining_minutes;
 
   async function cancelOrder() {
     setCancelling(true);
@@ -110,11 +119,11 @@ export function OrderTracker({ orderId }: { orderId: string }) {
           <p>Connecting…</p>
         ) : (
           <>
-            {typeof state.eta_remaining_minutes === 'number' &&
-              state.status !== 'DELIVERED' &&
-              state.status !== 'CANCELLED' && (
-                <p>ETA ~{state.eta_remaining_minutes} min remaining</p>
-              )}
+            {typeof etaMinutes === 'number' && !finished && (
+              <p>
+                {etaMinutes > 0 ? `Arriving in about ${etaMinutes} min` : 'Arriving any moment'}
+              </p>
+            )}
             <ul className="flex flex-col gap-0.5 text-xs">
               {state.timeline?.map((t) => (
                 <li key={t.status} className="flex justify-between">
