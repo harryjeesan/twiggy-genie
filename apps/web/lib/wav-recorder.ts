@@ -6,10 +6,21 @@
 const TARGET_RATE = 16_000;
 
 export interface WavRecording {
-  /** Stops recording and returns the clip (empty if nothing was captured). */
+  /** Stops recording and returns the clip, trimmed to the speech (empty if none was heard). */
   stop(): Promise<Blob>;
   /** Stops and discards. */
   cancel(): void;
+}
+
+export interface WavRecordingOptions {
+  /** Input level, 0 to 1, about 20 times a second (for a "listening" indicator). */
+  onLevel?: (level: number) => void;
+  /** Called once when the speaker has finished (silence after speech) or never started. */
+  onAutoStop?: (reason: 'silence' | 'no-speech') => void;
+  /** Quiet time after speech that ends the recording. */
+  silenceMs?: number;
+  /** Give up if no speech starts within this time. */
+  noSpeechMs?: number;
 }
 
 export function canRecordAudio(): boolean {
@@ -20,17 +31,69 @@ export function canRecordAudio(): boolean {
   );
 }
 
-export async function startWavRecording(): Promise<WavRecording> {
+/** Kept before the first and after the last speech chunk, so words aren't clipped. */
+const PAD_MS = 300;
+/** The first stretch of audio sets the room's noise floor. */
+const CALIBRATE_MS = 250;
+
+/**
+ * Starts recording. Speech is detected from the input level against the room's noise floor, so
+ * the recording can end by itself like browser dictation: after `silenceMs` of quiet following
+ * speech, or after `noSpeechMs` if nobody speaks.
+ */
+export async function startWavRecording(options: WavRecordingOptions = {}): Promise<WavRecording> {
+  const { onLevel, onAutoStop, silenceMs = 1200, noSpeechMs = 7000 } = options;
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
   });
   const context = new AudioContext();
   const source = context.createMediaStreamSource(stream);
   // ScriptProcessorNode is deprecated but supported everywhere and needs no separate worklet file.
-  const processor = context.createScriptProcessor(4096, 1, 1);
+  const processor = context.createScriptProcessor(2048, 1, 1);
+  const chunkMs = (2048 / context.sampleRate) * 1000;
+
   const chunks: Float32Array[] = [];
+  let elapsedMs = 0;
+  let noiseFloor = 0;
+  let calibrationChunks = 0;
+  let firstSpeech = -1;
+  let lastSpeech = -1;
+  let autoStopped = false;
+
   processor.onaudioprocess = (event) => {
-    chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+    const data = new Float32Array(event.inputBuffer.getChannelData(0));
+    chunks.push(data);
+    elapsedMs += chunkMs;
+
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i]! * data[i]!;
+    const rms = Math.sqrt(sum / data.length);
+    onLevel?.(Math.min(1, rms * 8));
+
+    if (elapsedMs <= CALIBRATE_MS) {
+      noiseFloor = (noiseFloor * calibrationChunks + rms) / (calibrationChunks + 1);
+      calibrationChunks++;
+      return;
+    }
+    const threshold = Math.max(0.012, noiseFloor * 3);
+    if (rms > threshold) {
+      if (firstSpeech < 0) firstSpeech = chunks.length - 1;
+      lastSpeech = chunks.length - 1;
+    }
+    if (autoStopped || !onAutoStop) return;
+    const quietMs = (chunks.length - 1 - lastSpeech) * chunkMs;
+    if (firstSpeech >= 0 && quietMs >= silenceMs) {
+      autoStopped = true;
+      onAutoStop('silence');
+    } else if (firstSpeech < 0 && elapsedMs >= noSpeechMs) {
+      autoStopped = true;
+      onAutoStop('no-speech');
+    }
   };
   source.connect(processor);
   processor.connect(context.destination);
@@ -50,7 +113,11 @@ export async function startWavRecording(): Promise<WavRecording> {
       if (done) return new Blob([], { type: 'audio/wav' });
       const rate = context.sampleRate;
       teardown();
-      return encodeWav(downsample(concat(chunks), rate, TARGET_RATE), TARGET_RATE);
+      if (firstSpeech < 0) return new Blob([], { type: 'audio/wav' });
+      // Trim to the speech plus a little padding: a smaller clip uploads and transcribes faster.
+      const pad = Math.ceil(PAD_MS / chunkMs);
+      const speech = chunks.slice(Math.max(0, firstSpeech - pad), lastSpeech + pad + 1);
+      return encodeWav(downsample(concat(speech), rate, TARGET_RATE), TARGET_RATE);
     },
     cancel() {
       if (!done) teardown();

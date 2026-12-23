@@ -41,6 +41,8 @@ export async function transcribeAudio(audio: Uint8Array, mediaType: string): Pro
       model,
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(20_000),
+      // Writing down what was said needs no reasoning, so skip it for a faster reply.
+      providerOptions: { google: { thinkingConfig: { thinkingLevel: 'minimal' } } },
       messages: [
         {
           role: 'user',
