@@ -36,6 +36,7 @@ export {
 export {
   createGenieAgent,
   cancelledNote,
+  cartEditedNote,
   SESSION_LIMIT_MESSAGE,
   type GenieAgent,
   type GenieAgentOptions,

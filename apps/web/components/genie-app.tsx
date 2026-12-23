@@ -33,6 +33,7 @@ export function GenieApp({ guest }: { guest: boolean }) {
   const [cartReadAt, setCartReadAt] = useState(0);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [chatBusy, setChatBusy] = useState(false);
   const chatRef = useRef<ChatPanelHandle>(null);
 
   const refreshCart = useCallback(async () => {
@@ -86,6 +87,7 @@ export function GenieApp({ guest }: { guest: boolean }) {
           onCartMightHaveChanged={refreshCart}
           onPreview={setPreview}
           onHighValueAckNeeded={() => setAwaitingSecondYes(true)}
+          onBusyChange={setChatBusy}
           onOrderPlaced={(id) => {
             setOrderId(id);
             void refreshCart();
@@ -93,7 +95,16 @@ export function GenieApp({ guest }: { guest: boolean }) {
         />
       </section>
       <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80 lg:overflow-y-auto">
-        <CartPanel cart={cart} />
+        <CartPanel
+          cart={cart}
+          disabled={chatBusy || confirming}
+          onCartChanged={(next) => {
+            setCart(next);
+            setCartReadAt(Date.now());
+            // Genie dropped its preview too: the next order needs a fresh preview and yes.
+            setPreview(null);
+          }}
+        />
         {preview && (
           <PreviewCard
             preview={preview}
