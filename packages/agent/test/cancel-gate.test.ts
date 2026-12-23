@@ -213,6 +213,13 @@ describe('cancel_order needs a confirmation', () => {
       expect(done.isError).toBe(false);
       expect(done.data.status).toBe('CANCELLED');
       expect(agent.gateState.pendingCancel).toBeUndefined();
+      expect(agent.getHistory().slice(-2)).toEqual([
+        {
+          role: 'user',
+          content: `(I cancelled order ${orderId.slice(0, 8)} with the Cancel button.)`,
+        },
+        { role: 'assistant', content: `Order ${orderId.slice(0, 8)} has been cancelled.` },
+      ]);
 
       const again = await agent.cancelOrder(orderId);
       expect(again.isError).toBe(true);
@@ -221,4 +228,19 @@ describe('cancel_order needs a confirmation', () => {
       await agent.close();
     }
   }, 60_000);
+});
+
+describe('recordExchange (LLM transcript)', () => {
+  it('adds an outside exchange to a started transcript, and leaves an empty one to be seeded', () => {
+    const tm = createLlmTurnModel(createScriptedModel(shopperBrain({ city: veg.city })));
+    tm.recordExchange?.('(cancelled)', 'Order x has been cancelled.');
+    expect(tm.getTranscript()).toHaveLength(0);
+
+    tm.importState?.({ transcript: [{ role: 'user', content: 'hi' }] });
+    tm.recordExchange?.('(cancelled)', 'Order x has been cancelled.');
+    expect(tm.getTranscript().slice(-2)).toEqual([
+      { role: 'user', content: '(cancelled)' },
+      { role: 'assistant', content: 'Order x has been cancelled.' },
+    ]);
+  });
 });

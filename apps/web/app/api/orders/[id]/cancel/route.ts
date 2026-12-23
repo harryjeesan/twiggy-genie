@@ -5,6 +5,7 @@ import {
   saveChatState,
   SESSION_COOKIE,
 } from '@/lib/genie-session';
+import { cancelledNote } from '@twiggy/agent';
 import { jsonResponse } from '@/lib/http';
 import { clientIp, takeChatSlot } from '@/lib/rate-limit';
 
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           : 'This order can no longer be cancelled.';
       return jsonResponse({ error: message, code: result.data.code }, { status: 409 });
     }
-    return jsonResponse(result.data);
+    return jsonResponse({ ...result.data, chat_note: cancelledNote(orderId) });
   } catch (err) {
     console.error('[api/orders/cancel] failed:', err);
     return jsonResponse(

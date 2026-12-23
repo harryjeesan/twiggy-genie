@@ -369,6 +369,14 @@ export function createLlmTurnModel(
 
     exportState: () => ({ transcript: [...transcript] }),
 
+    recordExchange: (user: string, assistant: string) => {
+      // An empty transcript is seeded from the agent's text history on the next turn, which
+      // already holds this exchange.
+      if (transcript.length === 0) return;
+      transcript.push({ role: 'user', content: user }, { role: 'assistant', content: assistant });
+      trimTranscript(transcript);
+    },
+
     importState: (state: unknown) => {
       const t = (state as { transcript?: unknown } | null)?.transcript;
       if (!isModelMessageArray(t)) return;
