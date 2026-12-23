@@ -70,11 +70,17 @@ function shopThenCancelBrain(): Brain {
   };
 }
 
-/** Moves the mock server's clock to `simMinutes` (simulated) after the pinned test time. */
-function advanceMockClock(simMinutes: number) {
-  const sim = Number(process.env.SIM_SPEED ?? '30');
-  const base = istClockAt(TEST_IST_TIME);
-  setMockClock(() => base() + (simMinutes / sim) * 60_000);
+/**
+ * Freezes the mock server's clock at the pinned test time and returns a function that moves it
+ * to `simMinutes` (simulated) later. Frozen, so slow CI machines don't drift the order's status.
+ */
+function freezeMockClock(): (simMinutes: number) => void {
+  const t0 = istClockAt(TEST_IST_TIME)();
+  setMockClock(() => t0);
+  return (simMinutes) => {
+    const sim = Number(process.env.SIM_SPEED ?? '30');
+    setMockClock(() => t0 + (simMinutes / sim) * 60_000);
+  };
 }
 
 describe('cancel_order needs a confirmation', () => {
@@ -138,6 +144,7 @@ describe('cancel_order needs a confirmation', () => {
       profile: veg,
       mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
     });
+    const advanceMockClock = freezeMockClock();
     try {
       await collect(agent.sendMessage('veg lunch under 400'));
       await collect(agent.sendMessage('yes'));
@@ -167,6 +174,7 @@ describe('cancel_order needs a confirmation', () => {
       turnModel: createLlmTurnModel(createScriptedModel(shopThenCancelBrain())),
       maxToolSteps: 12,
     });
+    const advanceMockClock = freezeMockClock();
     try {
       await collect(agent.sendMessage('find me some veg lunch'));
       await collect(agent.sendMessage('yes'));
