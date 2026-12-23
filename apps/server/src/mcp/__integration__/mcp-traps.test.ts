@@ -90,6 +90,16 @@ describe('auth', () => {
     expect(res.status).toBe(400);
   });
 
+  it('GET (server-to-client SSE stream) is declined with 405, as the spec allows', async () => {
+    const token = await mintToken({ diet: 'veg' });
+    const res = await inProcessFetch(MCP_URL, {
+      method: 'GET',
+      headers: { accept: 'text/event-stream', authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toMatch(/POST/);
+  });
+
   it('a freshly minted eval token is a working MCP bearer', async () => {
     const token = await mintToken({ diet: 'veg' });
     expect(token.length).toBeGreaterThan(10);

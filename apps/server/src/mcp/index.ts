@@ -36,6 +36,24 @@ export const mcpApp = new Hono();
 
 mcpApp.use('*', bearerAuth(domain));
 
+// No server-to-client SSE stream: in stateless mode there is nothing to push, and on
+// serverless hosting an open GET stream just holds a function instance until its time
+// limit. The MCP spec allows declining it with 405; clients then use POST only.
+mcpApp.get('/', (c) =>
+  c.json(
+    {
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Method not allowed: this server has no SSE stream; use POST.',
+      },
+      id: null,
+    },
+    405,
+    { Allow: 'POST, DELETE' },
+  ),
+);
+
 mcpApp.all('/', async (c) => {
   const user = c.get('authedUser'); // guaranteed set: bearerAuth already ran and would have short-circuited with 401 otherwise.
 
