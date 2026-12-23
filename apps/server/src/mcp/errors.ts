@@ -34,7 +34,6 @@ export async function guarded(fn: () => Promise<CallToolResult>): Promise<CallTo
     if (e instanceof DomainError) {
       return toolError(e.code, e.message, e.hint);
     }
-    // eslint-disable-next-line no-console
     console.error('Unhandled MCP tool error:', e);
     // "INVALID_INPUT" is the closest fit in @twiggy/schemas' ToolErrorCode
     // vocabulary for an unanticipated failure; this branch should be
