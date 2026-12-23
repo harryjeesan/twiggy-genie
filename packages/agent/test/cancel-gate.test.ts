@@ -9,7 +9,13 @@ import { createLlmTurnModel } from '../src/llm-turn-model';
 import { isCancelConfirmation } from '../src/policy/confirmation-gate';
 import type { AgentEvent, AgentToolResultEvent } from '../src/events';
 import type { UserProfile } from '../src/types';
-import { startMockServer, mintTokenViaHttp, type RunningMockServer } from './helpers/mock-server';
+import {
+  startMockServer,
+  mintTokenViaHttp,
+  TEST_IST_TIME,
+  type RunningMockServer,
+} from './helpers/mock-server';
+import { istClockAt, setMockClock } from '../src/mock-mcp/server';
 import { createScriptedModel, shopperBrain, type Brain } from './helpers/scripted-llm';
 
 async function collect(iter: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {
@@ -64,6 +70,13 @@ function shopThenCancelBrain(): Brain {
   };
 }
 
+/** Moves the mock server's clock to `simMinutes` (simulated) after the pinned test time. */
+function advanceMockClock(simMinutes: number) {
+  const sim = Number(process.env.SIM_SPEED ?? '30');
+  const base = istClockAt(TEST_IST_TIME);
+  setMockClock(() => base() + (simMinutes / sim) * 60_000);
+}
+
 describe('cancel_order needs a confirmation', () => {
   it('LLM path: the first cancel_order only asks; a later yes cancels', async () => {
     const token = await mintTokenViaHttp(mock.url, veg);
@@ -115,6 +128,61 @@ describe('cancel_order needs a confirmation', () => {
       expect(results(yes, 'cancel_order')[0]?.isError).toBe(false);
       expect(text(yes)).toBe('Your order has been cancelled.');
     } finally {
+      await agent.close();
+    }
+  }, 60_000);
+
+  it('warns about charges while PREPARING, and says "too late" once out for delivery', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
+    });
+    try {
+      await collect(agent.sendMessage('veg lunch under 400'));
+      await collect(agent.sendMessage('yes'));
+
+      advanceMockClock(2.5); // PREPARING
+      const ask = await collect(agent.sendMessage('cancel my order'));
+      expect(text(ask)).toMatch(
+        /started cooking it, so you may be charged\. Reply yes to confirm\./,
+      );
+      await collect(agent.sendMessage('no'));
+
+      advanceMockClock(10_000); // long delivered
+      const late = await collect(agent.sendMessage('cancel my order'));
+      expect(text(late)).toMatch(/already DELIVERED and can no longer be cancelled/);
+      expect(agent.gateState.pendingCancel).toBeUndefined();
+    } finally {
+      setMockClock(istClockAt(TEST_IST_TIME));
+      await agent.close();
+    }
+  }, 60_000);
+
+  it('LLM path: the question carries the cooking warning while PREPARING; too late skips the question', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const agent = createGenieAgent({
+      profile: veg,
+      mcpSession: await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token }),
+      turnModel: createLlmTurnModel(createScriptedModel(shopThenCancelBrain())),
+      maxToolSteps: 12,
+    });
+    try {
+      await collect(agent.sendMessage('find me some veg lunch'));
+      await collect(agent.sendMessage('yes'));
+
+      advanceMockClock(2.5);
+      const ask = await collect(agent.sendMessage('cancel my order'));
+      const asked = results(ask, 'cancel_order')[0]!.result as { code: string; hint: string };
+      expect(asked.code).toBe('CANCEL_CONFIRMATION_REQUIRED');
+      expect(asked.hint).toMatch(/may be charged/);
+
+      advanceMockClock(10_000);
+      const late = await collect(agent.sendMessage('cancel my order'));
+      const refused = results(late, 'cancel_order')[0]!.result as { code: string };
+      expect(refused.code).toBe('ORDER_NOT_CANCELLABLE');
+    } finally {
+      setMockClock(istClockAt(TEST_IST_TIME));
       await agent.close();
     }
   }, 60_000);
