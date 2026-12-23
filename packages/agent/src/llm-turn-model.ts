@@ -32,7 +32,14 @@
  *   - Always reply: if the step limit ends the turn right after tool results
  *     (no closing text), one more call with tools disabled writes the reply.
  */
-import { streamText, stepCountIs, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import {
+  NoSuchToolError,
+  streamText,
+  stepCountIs,
+  type LanguageModel,
+  type ModelMessage,
+  type ToolSet,
+} from 'ai';
 import type { AgentEvent, TurnModel, TurnModelContext } from './events';
 import { McpToolError } from './mcp-client';
 import { ConfirmationGateBlockedError } from './policy/confirmation-gate';
@@ -148,6 +155,16 @@ function toolErrorResult(error: unknown): { code: string; message: string; hint?
       message: error.message,
       hint: 'call preview_order, show the user the total, and wait for an explicit yes in a new message',
     };
+  }
+  if (NoSuchToolError.isInstance(error)) {
+    // place_order is only offered once the user has confirmed a preview in a new message.
+    return error.toolName === 'place_order'
+      ? {
+          code: 'CONFIRMATION_GATE_BLOCKED',
+          message: 'place_order is not available until the user confirms the preview.',
+          hint: 'Show the preview and ask the user to reply yes; place the order in the next turn.',
+        }
+      : { code: 'UNKNOWN_TOOL', message: `There is no tool called ${error.toolName}.` };
   }
   const code = (error as { code?: unknown } | undefined)?.code;
   const hint = (error as { hint?: unknown } | undefined)?.hint;
