@@ -85,6 +85,9 @@ eight tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
 output schema in `packages/schemas/src/mcp.ts`. Failures come back as structured tool errors
 with a stable `code` (for example `ALLERGEN_CONFLICT`, `CONFIRMATION_EXPIRED`,
 `ORDER_NOT_CANCELLABLE`), so an assistant can explain what happened instead of guessing.
+Because the server is stateless, it has nothing to push, so it declines the optional
+server-to-client stream (`GET /mcp` returns 405, as the spec allows). Clients use POST only,
+and no serverless instance is held open waiting.
 
 ## Guardrails: in code, not in the prompt
 
@@ -148,7 +151,10 @@ handled at three layers:
 - **Order lifecycle:** `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, or
   `CANCELLED`. Status is computed from `placed_at` and the ETA, so it is deterministic and
   needs no background job. `SIM_SPEED` speeds up the clock for demos. Cancelling is allowed
-  until the order is out for delivery.
+  until the order is out for delivery, and only once: the database update only matches an
+  order that isn't cancelled yet, so two simultaneous cancels record one CANCELLED event.
+  Genie asks "Cancel order X?" and cancels only after a yes in a later message, enforced by
+  the same confirmation gate as `place_order`.
 - **Live tracking:** `GET /api/v1/orders/:id/stream` pushes status changes over SSE; Genie
   shows them in the chat.
 
