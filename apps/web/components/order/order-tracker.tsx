@@ -38,7 +38,14 @@ const STATUS_VARIANT: Record<
 };
 
 /** Order tracker fed by SSE (docs/PLAN.md G3), via /api/orders/[id]/stream. */
-export function OrderTracker({ orderId }: { orderId: string }) {
+export function OrderTracker({
+  orderId,
+  onCancelled,
+}: {
+  orderId: string;
+  /** Called after the Cancel button cancelled the order, with Genie's chat message for it. */
+  onCancelled?: (chatNote: string) => void;
+}) {
   const [state, setState] = useState<TrackState | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [confirming, setConfirming] = useState(false);
@@ -90,12 +97,13 @@ export function OrderTracker({ orderId }: { orderId: string }) {
       const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
         method: 'POST',
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; chat_note?: string };
       if (!res.ok) {
         setCancelError(body.error ?? 'Could not cancel the order. Please try again.');
         return;
       }
       setState((s) => (s ? { ...s, status: 'CANCELLED', cancellable_until: undefined } : s));
+      onCancelled?.(body.chat_note ?? `Order ${orderId.slice(0, 8)} has been cancelled.`);
     } catch {
       setCancelError('Could not reach the server. Please try again.');
     } finally {

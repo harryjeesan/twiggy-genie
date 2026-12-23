@@ -70,4 +70,9 @@ export interface TurnModel {
   exportState?(): unknown;
   /** Restores `exportState()` output. Must ignore anything it doesn't recognise. */
   importState?(state: unknown): void;
+  /**
+   * Adds an exchange that happened outside a model turn (e.g. the UI's Cancel button) to the
+   * model's own transcript, so later turns know about it.
+   */
+  recordExchange?(user: string, assistant: string): void;
 }

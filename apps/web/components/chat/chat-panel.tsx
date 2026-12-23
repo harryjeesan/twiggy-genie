@@ -53,6 +53,8 @@ const META_LABEL: Record<string, string> = {
 
 export interface ChatPanelHandle {
   send: (text: string) => Promise<void>;
+  /** Shows a message from Genie that didn't come from a chat turn (e.g. the Cancel button). */
+  addAssistantNote: (text: string) => void;
 }
 
 export const ChatPanel = forwardRef<
@@ -104,7 +106,14 @@ export const ChatPanel = forwardRef<
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useImperativeHandle(ref, () => ({ send }), [busy]);
+  function addAssistantNote(text: string) {
+    setMessages((prev) => [
+      ...prev,
+      { id: randomId(), role: 'assistant', text, trace: [], meta: [] },
+    ]);
+  }
+
+  useImperativeHandle(ref, () => ({ send, addAssistantNote }), [busy]);
 
   async function send(text: string) {
     if (!text.trim() || busy) return;

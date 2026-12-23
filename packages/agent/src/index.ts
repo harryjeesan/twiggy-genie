@@ -35,6 +35,7 @@ export {
 } from './mcp-client';
 export {
   createGenieAgent,
+  cancelledNote,
   SESSION_LIMIT_MESSAGE,
   type GenieAgent,
   type GenieAgentOptions,

@@ -40,6 +40,11 @@ export interface GenieAgentOptions {
   recentOrders?: RecentOrdersSource;
 }
 
+/** What Genie says in the chat when an order is cancelled with the Cancel button. */
+export function cancelledNote(orderId: string): string {
+  return `Order ${orderId.slice(0, 8)} has been cancelled.`;
+}
+
 export interface GenieAgent {
   sendMessage(text: string): AsyncIterable<AgentEvent>;
   getCart(): Promise<Cart>;
@@ -312,8 +317,14 @@ export function createGenieAgent(opts: GenieAgentOptions): GenieAgent {
         order_id: orderId,
         reason: 'Cancelled with the Cancel button',
       });
-      if (!result.isError && gateState.pendingCancel?.orderId === orderId) {
-        gateState.pendingCancel = undefined;
+      if (!result.isError) {
+        if (gateState.pendingCancel?.orderId === orderId) gateState.pendingCancel = undefined;
+        // Put it in the conversation, so Genie knows when the user asks about the order later.
+        const short = orderId.slice(0, 8);
+        const user = `(I cancelled order ${short} with the Cancel button.)`;
+        const assistant = cancelledNote(orderId);
+        history.push({ role: 'user', content: user }, { role: 'assistant', content: assistant });
+        (await getTurnModel()).recordExchange?.(user, assistant);
       }
       return result;
     },

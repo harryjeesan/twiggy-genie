@@ -87,7 +87,12 @@ export function GenieApp({ guest }: { guest: boolean }) {
             onDismiss={() => setPreview(null)}
           />
         )}
-        {orderId && <OrderTracker orderId={orderId} />}
+        {orderId && (
+          <OrderTracker
+            orderId={orderId}
+            onCancelled={(note) => chatRef.current?.addAssistantNote(note)}
+          />
+        )}
       </aside>
     </main>
   );
