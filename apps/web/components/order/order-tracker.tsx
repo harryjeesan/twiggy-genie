@@ -15,9 +15,12 @@ interface TrackState {
 
 const CANCELLABLE = new Set(['PLACED', 'ACCEPTED', 'PREPARING']);
 
-function formatCountdown(ms: number): string {
+/** Spoken time left, for screen readers (the bar itself is visual only). */
+function describeTimeLeft(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  const min = Math.floor(total / 60);
+  const sec = total % 60;
+  return min > 0 ? `${min} min ${sec} s left to cancel` : `${sec} s left to cancel`;
 }
 
 const STATUS_VARIANT: Record<
@@ -57,6 +60,13 @@ export function OrderTracker({ orderId }: { orderId: string }) {
   const remainingMs = deadline - now;
   const canCancel =
     !!state && CANCELLABLE.has(state.status) && Number.isFinite(remainingMs) && remainingMs > 0;
+  // The bar runs from when the order was placed (full) to when it goes out for delivery (empty).
+  const placedAt = Date.parse(state?.timeline?.find((t) => t.status === 'PLACED')?.at ?? '');
+  const windowMs = deadline - placedAt;
+  const barPercent =
+    Number.isFinite(windowMs) && windowMs > 0
+      ? Math.min(100, Math.max(0, (remainingMs / windowMs) * 100))
+      : 100;
 
   useEffect(() => {
     if (!state?.cancellable_until || !CANCELLABLE.has(state.status)) return;
@@ -137,8 +147,19 @@ export function OrderTracker({ orderId }: { orderId: string }) {
                   </div>
                 </div>
               ) : (
-                <Button size="sm" variant="secondary" onClick={() => setConfirming(true)}>
-                  Cancel order ({formatCountdown(remainingMs)} left)
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="relative overflow-hidden"
+                  onClick={() => setConfirming(true)}
+                >
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0 left-0 bg-destructive/25 transition-[width] duration-1000 ease-linear"
+                    style={{ width: `${barPercent}%` }}
+                  />
+                  <span className="relative">Cancel order</span>
+                  <span className="sr-only">, {describeTimeLeft(remainingMs)}</span>
                 </Button>
               ))}
             {cancelError && <p className="text-xs text-destructive">{cancelError}</p>}
