@@ -89,3 +89,9 @@ export {
   type MintTokenInput,
   type RunningMockMcpServer,
 } from './mock-mcp/server';
+export {
+  transcribeAudio,
+  normalizeAudioType,
+  MAX_AUDIO_BYTES,
+  TranscriptionUnavailableError,
+} from './transcribe';
