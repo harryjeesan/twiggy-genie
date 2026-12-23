@@ -32,6 +32,8 @@ export function MicButton({
   const [level, setLevel] = useState(0);
   const recordingRef = useRef<WavRecording | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Bumped to drop a recording or transcription that should no longer fill the box. */
+  const generationRef = useRef(0);
 
   useEffect(() => {
     setSupported(canRecordAudio());
@@ -41,7 +43,20 @@ export function MicButton({
     };
   }, []);
 
+  // While Genie is answering, the mic is off: stop any recording and drop any pending text.
+  useEffect(() => {
+    if (!disabled) return;
+    generationRef.current++;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    recordingRef.current?.cancel();
+    recordingRef.current = null;
+    setLevel(0);
+    setState('idle');
+  }, [disabled]);
+
   async function start() {
+    if (disabled) return;
     onError(null);
     try {
       recordingRef.current = await startWavRecording({
@@ -69,10 +84,13 @@ export function MicButton({
     const recording = recordingRef.current;
     recordingRef.current = null;
     if (!recording) return;
+    const generation = generationRef.current;
+    const stale = () => generation !== generationRef.current;
     setLevel(0);
     setState('transcribing');
     try {
       const clip = await recording.stop();
+      if (stale()) return;
       if (clip.size < 8_000) {
         onError("Didn't catch that. Tap the mic and speak.");
         return;
@@ -83,6 +101,7 @@ export function MicButton({
         body: clip,
       });
       const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+      if (stale()) return;
       if (!res.ok) {
         onError(body.error ?? "Couldn't turn that into text. Please try again or type it.");
         return;
@@ -93,9 +112,9 @@ export function MicButton({
       }
       onTranscript(body.text);
     } catch {
-      onError("Couldn't reach the server. Please try again.");
+      if (!stale()) onError("Couldn't reach the server. Please try again.");
     } finally {
-      setState('idle');
+      if (!stale()) setState('idle');
     }
   }
 
@@ -106,7 +125,7 @@ export function MicButton({
     <Button
       type="button"
       variant={recording ? 'destructive' : 'secondary'}
-      disabled={state === 'transcribing' || (disabled && !recording)}
+      disabled={disabled || state === 'transcribing'}
       onClick={() => void (recording ? stop() : start())}
       aria-label={
         recording
