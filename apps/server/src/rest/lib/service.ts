@@ -751,6 +751,7 @@ export async function trackOrder(
     status: timeline.currentStatus,
     timeline: elapsed.map((m) => ({ status: m.status, at: m.at.toISOString() })),
     eta_remaining_minutes: Math.round(timeline.etaRemainingMinutes),
+    estimated_delivery_at: timeline.deliveredAt.toISOString(),
     ...(canCancel(timeline.currentStatus) && outForDelivery
       ? { cancellable_until: outForDelivery.at.toISOString() }
       : {}),
