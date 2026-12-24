@@ -103,7 +103,7 @@ jobs:
 
       - name: Download previous main-branch results (baseline)
         if: steps.check.outputs.configured == 'true'
-        uses: dawidd6/action-download-artifact@v6
+        uses: dawidd6/action-download-artifact@v28
         continue-on-error: true
         with:
           workflow: eval.yml
