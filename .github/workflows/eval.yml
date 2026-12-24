@@ -62,7 +62,7 @@ jobs:
             echo "::notice::Eval run skipped: STAGING_SERVER_URL and an LLM key (ANTHROPIC_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY) are not configured yet."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.check.outputs.configured == 'true'
         with:
           ref: ${{ inputs.ref || github.sha }}

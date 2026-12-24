@@ -55,7 +55,7 @@ jobs:
           branch_name: ${{ env.NEON_BRANCH }}
           api_key: ${{ env.NEON_API_KEY }}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.check.outputs.configured == 'true'
 
       - uses: pnpm/action-setup@v4
