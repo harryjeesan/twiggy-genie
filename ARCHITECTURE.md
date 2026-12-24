@@ -66,7 +66,7 @@ anyone else. Money is integer paise in the database and rupees on the wire.
 
 ## Authentication
 
-- **Humans:** email and password (argon2id) through `POST /api/v1/auth/signup` and `/login`.
+- **Humans:** email and password (argon2id) through `POST /api/v1/auth/signup` and `/login`. A forgotten password is reset with a 6-digit code sent by email (`/auth/password/forgot`, then `/verify`, then `/reset`). Codes and reset tokens are stored hashed, expire after 10 minutes and allow 5 guesses, and a reset revokes every token.
   Emails are trimmed and lower-cased before lookup.
 - **Machines:** opaque bearer tokens. `POST /api/v1/me/tokens` mints one for a logged-in user
   (Genie's Connect page shows it once). `POST /api/eval/token` creates a fresh user with the

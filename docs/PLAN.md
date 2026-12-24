@@ -65,7 +65,7 @@ Dish diet is derived at seed time from \`veg\_type\` and \`jain\_friendly\` into
 
 REST under `/api/v1`, documented with OpenAPI generated from the Zod schemas.
 
-- **Auth:** `POST /auth/signup`, `POST /auth/login`, `GET/PUT /me/profile`, `POST /me/tokens` (mint an MCP token).
+- **Auth:** `POST /auth/signup`, `POST /auth/login`, `POST /auth/password/{forgot,verify,reset}` (emailed 6-digit code), `GET/PUT /me/profile`, `POST /me/tokens` (mint an MCP token).
 - **Eval contract:** `POST /api/eval/token` with `{diet, allergens, city, budget}` creates a fresh user and profile and returns `{"token"}`. Rate limited, optionally gated by an `EVAL_ENABLED` flag, tokens expire after 24 hours.
 - **Catalogue:** `GET /restaurants?city&cuisine&veg&maxPrice&minRating&maxEta&q`, `GET /restaurants/:id/menu`.
 - **Cart:** `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:id`, `DELETE /cart/items/:id`.

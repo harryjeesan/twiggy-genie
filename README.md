@@ -177,7 +177,7 @@ and Genie does not disclose which model powers it.
 | Health             | `GET /healthz` → `{ok, version}`                                                                                                                        |
 | Eval contract      | `POST /api/eval/token`                                                                                                                                  |
 | MCP                | `POST /mcp` (Streamable HTTP, stateless, bearer auth, 401 without a token)                                                                              |
-| Auth               | `POST /api/v1/auth/signup`, `POST /api/v1/auth/login`                                                                                                   |
+| Auth               | `POST /api/v1/auth/signup`, `POST /api/v1/auth/login`, `POST /api/v1/auth/password/{forgot,verify,reset}`                                               |
 | Profile and tokens | `GET/PUT /api/v1/me/profile`, `POST /api/v1/me/tokens`, `GET /api/v1/me/recent-orders`                                                                  |
 | Catalogue          | `GET /api/v1/restaurants?city&cuisine&veg&maxPrice&minRating&maxEta&q`, `GET /api/v1/restaurants/:id/menu`                                              |
 | Cart               | `GET /api/v1/cart`, `POST /api/v1/cart/items`, `PATCH`/`DELETE /api/v1/cart/items/:id`                                                                  |

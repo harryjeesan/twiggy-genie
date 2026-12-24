@@ -7,6 +7,7 @@ import type {
   Order,
   OrderEvent,
   OrderPreview,
+  PasswordReset,
   RecentOrder,
   Profile,
   Restaurant,
@@ -83,6 +84,32 @@ export interface Repository {
   /** The user's usable MCP tokens (not revoked, not expired), newest first. */
   listActiveTokens(userId: string, now: Date): Promise<ApiToken[]>;
   revokeToken(id: string): Promise<void>;
+
+  // --- forgot password ------------------------------------------------------
+  /** Stores a new code for the user and closes any of their older open codes. */
+  createPasswordReset(input: {
+    userId: string;
+    codeHash: string;
+    expiresAt: Date;
+  }): Promise<PasswordReset>;
+  /** How many codes the user was sent since `since` (limits emails per user). */
+  countPasswordResetsSince(userId: string, since: Date): Promise<number>;
+  /** The user's newest open (unused) code, expired or not. */
+  getOpenPasswordReset(userId: string): Promise<PasswordReset | null>;
+  /** Adds one wrong-or-right guess, atomically, and returns the new count. */
+  addPasswordResetAttempt(id: string): Promise<number>;
+  /** Records that the code was right: the token hash that may now set the password. */
+  markPasswordResetVerified(id: string, resetTokenHash: string, expiresAt: Date): Promise<void>;
+  /**
+   * In one step: uses up the verified reset (if still open and not expired), sets the
+   * user's new password hash and revokes all their tokens. Returns the user id, or null
+   * if the token is unknown, used or expired.
+   */
+  completePasswordReset(
+    resetTokenHash: string,
+    passwordHash: string,
+    now: Date,
+  ): Promise<string | null>;
 
   // --- catalogue (read-only, seeded) --------------------------------------
   listRestaurants(filter: RestaurantSearchFilter): Promise<Restaurant[]>;

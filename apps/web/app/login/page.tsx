@@ -7,6 +7,16 @@ export const metadata: Metadata = {
   alternates: { canonical: '/login' },
 };
 
-export default function Page() {
-  return <AuthForm mode="login" />;
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { reset } = await searchParams;
+  return (
+    <AuthForm
+      mode="login"
+      notice={reset === '1' ? 'Password changed. Log in with your new password.' : undefined}
+    />
+  );
 }
