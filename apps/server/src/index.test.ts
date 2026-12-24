@@ -177,3 +177,18 @@ describe('rateLimiter()', () => {
     expect((await limited.request('/')).status).toBe(200);
   });
 });
+
+describe('request log middleware', () => {
+  it('adds a request id, security headers and no-store; keeps a valid incoming id', async () => {
+    const res = await app.request('/api/v1/cart');
+    expect(res.status).toBe(401);
+    expect(res.headers.get('x-request-id')).toMatch(/^[\w-]{8,64}$/);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+
+    const kept = await app.request('/healthz', { headers: { 'x-request-id': 'abc-12345' } });
+    expect(kept.headers.get('x-request-id')).toBe('abc-12345');
+    const replaced = await app.request('/healthz', { headers: { 'x-request-id': 'bad id!' } });
+    expect(replaced.headers.get('x-request-id')).not.toBe('bad id!');
+  });
+});
