@@ -22,7 +22,7 @@ function validate(mode: Mode, email: string, password: string, confirm: string) 
   return errors;
 }
 
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -74,6 +74,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         </CardHeader>
         <CardContent>
           <form className="flex flex-col gap-3" onSubmit={onSubmit} noValidate>
+            {notice && !error && <FormAlert variant="success">{notice}</FormAlert>}
             <FormAlert>{error}</FormAlert>
             <div className="flex flex-col gap-1">
               <Label htmlFor="email">Email</Label>
@@ -90,7 +91,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
               <FieldError id="email-error">{errors.email}</FieldError>
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="password">Password</Label>
+                {!isSignup && (
+                  <Link href="/forgot-password" className="text-xs text-primary hover:underline">
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <Input
                 id="password"
                 type="password"

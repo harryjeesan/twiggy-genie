@@ -257,6 +257,62 @@ describe.each(factories)('%s', (_name, factory) => {
     });
   });
 
+  describe('forgot password', () => {
+    it('keeps one open code per user and counts recent ones', async () => {
+      const u = await newUser();
+      const later = new Date(Date.now() + 10 * 60_000);
+      const first = await repo.createPasswordReset({
+        userId: u.id,
+        codeHash: 'h1',
+        expiresAt: later,
+      });
+      const second = await repo.createPasswordReset({
+        userId: u.id,
+        codeHash: 'h2',
+        expiresAt: later,
+      });
+      const open = await repo.getOpenPasswordReset(u.id);
+      expect(open?.id).toBe(second.id);
+      expect(open?.id).not.toBe(first.id);
+      expect(open?.attempts).toBe(0);
+      expect(await repo.countPasswordResetsSince(u.id, new Date(Date.now() - 60_000))).toBe(2);
+      expect(await repo.addPasswordResetAttempt(second.id)).toBe(1);
+      expect(await repo.addPasswordResetAttempt(second.id)).toBe(2);
+    });
+
+    it('sets the new password once, revokes every token, and refuses reuse or expiry', async () => {
+      const u = await newUser();
+      const tok = await repo.createToken({
+        userId: u.id,
+        tokenHash: `t-${u.id}`,
+        scope: 'mcp',
+        expiresAt: null,
+        label: 'login',
+      });
+      const now = new Date();
+      const reset = await repo.createPasswordReset({
+        userId: u.id,
+        codeHash: 'h',
+        expiresAt: new Date(now.getTime() + 60_000),
+      });
+      await repo.markPasswordResetVerified(reset.id, `r-${u.id}`, new Date(now.getTime() + 60_000));
+
+      expect(await repo.completePasswordReset('unknown', 'new-hash', now)).toBeNull();
+      expect(
+        await repo.completePasswordReset(
+          `r-${u.id}`,
+          'new-hash',
+          new Date(now.getTime() + 120_000),
+        ),
+      ).toBeNull(); // expired
+      expect(await repo.completePasswordReset(`r-${u.id}`, 'new-hash', now)).toBe(u.id);
+      expect((await repo.getUserById(u.id))?.passwordHash).toBe('new-hash');
+      expect((await repo.getTokenByHash(tok.tokenHash))?.revokedAt).not.toBeNull();
+      expect(await repo.getOpenPasswordReset(u.id)).toBeNull();
+      expect(await repo.completePasswordReset(`r-${u.id}`, 'other', now)).toBeNull(); // used
+    });
+  });
+
   describe('cart', () => {
     it('creates one active cart per user, increments items and bumps version', async () => {
       const u = await newUser();

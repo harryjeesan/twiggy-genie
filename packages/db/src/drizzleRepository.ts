@@ -26,6 +26,7 @@ import type {
   Order,
   OrderEvent,
   OrderPreview,
+  PasswordReset,
   RecentOrder,
   Profile,
   Restaurant,
@@ -239,6 +240,95 @@ export class DrizzleRepository implements Repository {
       .update(schema.apiTokens)
       .set({ revokedAt: new Date() })
       .where(eq(schema.apiTokens.id, id));
+  }
+
+  // --- forgot password ---------------------------------------------------------
+
+  async createPasswordReset(input: {
+    userId: string;
+    codeHash: string;
+    expiresAt: Date;
+  }): Promise<PasswordReset> {
+    return this.db.transaction(async (tx) => {
+      await tx
+        .update(schema.passwordResets)
+        .set({ usedAt: new Date() })
+        .where(
+          and(eq(schema.passwordResets.userId, input.userId), isNull(schema.passwordResets.usedAt)),
+        );
+      const [row] = await tx
+        .insert(schema.passwordResets)
+        .values({ id: newId(), ...input })
+        .returning();
+      return row! as PasswordReset;
+    });
+  }
+
+  async countPasswordResetsSince(userId: string, since: Date): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.passwordResets)
+      .where(
+        and(eq(schema.passwordResets.userId, userId), gt(schema.passwordResets.createdAt, since)),
+      );
+    return row?.n ?? 0;
+  }
+
+  async getOpenPasswordReset(userId: string): Promise<PasswordReset | null> {
+    const [row] = await this.db
+      .select()
+      .from(schema.passwordResets)
+      .where(and(eq(schema.passwordResets.userId, userId), isNull(schema.passwordResets.usedAt)))
+      .orderBy(desc(schema.passwordResets.createdAt))
+      .limit(1);
+    return (row as PasswordReset) ?? null;
+  }
+
+  async addPasswordResetAttempt(id: string): Promise<number> {
+    const [row] = await this.db
+      .update(schema.passwordResets)
+      .set({ attempts: sql`${schema.passwordResets.attempts} + 1` })
+      .where(eq(schema.passwordResets.id, id))
+      .returning({ attempts: schema.passwordResets.attempts });
+    return row?.attempts ?? Number.MAX_SAFE_INTEGER;
+  }
+
+  async markPasswordResetVerified(
+    id: string,
+    resetTokenHash: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await this.db
+      .update(schema.passwordResets)
+      .set({ resetTokenHash, expiresAt })
+      .where(eq(schema.passwordResets.id, id));
+  }
+
+  async completePasswordReset(
+    resetTokenHash: string,
+    passwordHash: string,
+    now: Date,
+  ): Promise<string | null> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.passwordResets)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(schema.passwordResets.resetTokenHash, resetTokenHash),
+            isNull(schema.passwordResets.usedAt),
+            gt(schema.passwordResets.expiresAt, now),
+          ),
+        )
+        .returning({ userId: schema.passwordResets.userId });
+      if (!row) return null;
+      await tx.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, row.userId));
+      await tx
+        .update(schema.apiTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(schema.apiTokens.userId, row.userId), isNull(schema.apiTokens.revokedAt)));
+      return row.userId;
+    });
   }
 
   // --- catalogue -------------------------------------------------------------

@@ -42,6 +42,18 @@ export interface ApiToken {
   createdAt: Date;
 }
 
+/** A forgot-password code (see schema.passwordResets). */
+export interface PasswordReset {
+  id: string;
+  userId: string;
+  codeHash: string;
+  attempts: number;
+  expiresAt: Date;
+  resetTokenHash: string | null;
+  usedAt: Date | null;
+  createdAt: Date;
+}
+
 // Restaurant and Dish are exactly @twiggy/schemas' entity shapes (money in paise,
 // ids kept verbatim, dish.diet_class already derived at seed time).
 export type { Restaurant, Dish };

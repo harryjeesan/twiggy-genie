@@ -28,6 +28,7 @@ import type {
   Order,
   OrderEvent,
   OrderPreview,
+  PasswordReset,
   RecentOrder,
   Profile,
   Restaurant,
@@ -42,6 +43,7 @@ export class MemoryRepository implements Repository {
   private chatStates = new Map<string, { userId: string; state: unknown }>();
   private tokens = new Map<string, ApiToken>();
   private tokensByHash = new Map<string, string>();
+  private passwordResets = new Map<string, PasswordReset>();
 
   private restaurants = new Map<string, Restaurant>();
   private dishes = new Map<string, Dish>();
@@ -194,6 +196,75 @@ export class MemoryRepository implements Repository {
   async revokeToken(id: string): Promise<void> {
     const token = this.tokens.get(id);
     if (token) token.revokedAt = new Date();
+  }
+
+  // --- forgot password ---------------------------------------------------------
+
+  async createPasswordReset(input: {
+    userId: string;
+    codeHash: string;
+    expiresAt: Date;
+  }): Promise<PasswordReset> {
+    const now = new Date();
+    for (const r of this.passwordResets.values())
+      if (r.userId === input.userId && !r.usedAt) r.usedAt = now;
+    const reset: PasswordReset = {
+      id: newId(),
+      ...input,
+      attempts: 0,
+      resetTokenHash: null,
+      usedAt: null,
+      createdAt: now,
+    };
+    this.passwordResets.set(reset.id, reset);
+    return { ...reset };
+  }
+
+  async countPasswordResetsSince(userId: string, since: Date): Promise<number> {
+    return [...this.passwordResets.values()].filter(
+      (r) => r.userId === userId && r.createdAt.getTime() > since.getTime(),
+    ).length;
+  }
+
+  async getOpenPasswordReset(userId: string): Promise<PasswordReset | null> {
+    const open = [...this.passwordResets.values()]
+      .filter((r) => r.userId === userId && !r.usedAt)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    return open ? { ...open } : null;
+  }
+
+  async addPasswordResetAttempt(id: string): Promise<number> {
+    const r = this.passwordResets.get(id);
+    if (!r) return Number.MAX_SAFE_INTEGER;
+    r.attempts += 1;
+    return r.attempts;
+  }
+
+  async markPasswordResetVerified(
+    id: string,
+    resetTokenHash: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    const r = this.passwordResets.get(id);
+    if (r) Object.assign(r, { resetTokenHash, expiresAt });
+  }
+
+  async completePasswordReset(
+    resetTokenHash: string,
+    passwordHash: string,
+    now: Date,
+  ): Promise<string | null> {
+    const r = [...this.passwordResets.values()].find(
+      (x) =>
+        x.resetTokenHash === resetTokenHash && !x.usedAt && x.expiresAt.getTime() > now.getTime(),
+    );
+    if (!r) return null;
+    r.usedAt = now;
+    const user = this.users.get(r.userId);
+    if (user) user.passwordHash = passwordHash;
+    for (const t of this.tokens.values())
+      if (t.userId === r.userId && !t.revokedAt) t.revokedAt = now;
+    return r.userId;
   }
 
   // --- catalogue -------------------------------------------------------------

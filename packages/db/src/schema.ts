@@ -72,6 +72,32 @@ export const apiTokens = pgTable(
   ],
 );
 
+/**
+ * Forgot-password codes. A 6-digit code is emailed; only its hash is stored. Once the
+ * code is checked, a one-time reset token (also stored hashed) lets the user set a new
+ * password. One open row per user: asking for a new code closes the older ones.
+ */
+export const passwordResets = pgTable(
+  'password_resets',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** Set when the code is checked: the hash of the token that may set the new password. */
+    resetTokenHash: text('reset_token_hash'),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('password_resets_user_id_idx').on(t.userId),
+    uniqueIndex('password_resets_reset_token_hash_unique').on(t.resetTokenHash),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // Catalogue (seeded, read-mostly)
 // ---------------------------------------------------------------------------
