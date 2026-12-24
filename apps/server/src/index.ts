@@ -14,9 +14,14 @@ import { serve } from '@hono/node-server';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { mcpApp } from './mcp/index.js';
 import { bearerKey, clientIp, envInt, rateLimiter } from './rateLimit.js';
+import { requestLog } from './requestLog.js';
 import { evalApp, restApp } from './rest/index.js';
 
 const app = new Hono();
+
+// First, so every response (errors and rate-limit refusals included) gets a request id,
+// the security and no-store headers, and one log line.
+app.use('*', requestLog);
 
 app.get('/healthz', (c) =>
   c.json({
