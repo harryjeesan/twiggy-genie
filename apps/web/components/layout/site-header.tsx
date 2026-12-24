@@ -8,7 +8,7 @@ export async function SiteHeader() {
   const session = await currentSession();
   const isAccount = session?.kind === 'account';
   return (
-    <header className="border-b border-border bg-card/60">
+    <header className="glass rounded-none border-x-0 border-t-0">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2">
         <Link href="/" className="text-sm font-semibold">
           Twiggy <span className="text-primary">Genie</span>

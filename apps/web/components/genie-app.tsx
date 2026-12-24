@@ -62,7 +62,7 @@ export function GenieApp({ guest }: { guest: boolean }) {
 
   return (
     <main className="mx-auto flex h-full max-w-6xl flex-col gap-4 p-4 lg:flex-row">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-card">
+      <section className="glass flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)]">
         <header className="border-b border-border p-3">
           <h1 className="text-sm font-semibold">Twiggy Genie</h1>
           <p className="text-xs text-muted-foreground">
