@@ -24,11 +24,21 @@ Genie alike, so a model or an external assistant cannot talk its way past a rule
 
 ## Try it live
 
-| What                     | URL                                                                   |
-| ------------------------ | --------------------------------------------------------------------- |
-| Genie (chat app)         | https://twiggy-genie-git-release-v01-build-asper8.vercel.app          |
-| MCP server               | https://twiggy-server-git-release-v01-build-asper8.vercel.app/mcp     |
-| REST API and eval tokens | https://twiggy-server-git-release-v01-build-asper8.vercel.app/api/... |
+| What                     | URL                                             |
+| ------------------------ | ----------------------------------------------- |
+| Genie (chat app)         | https://twiggy-genie-five-virid.vercel.app      |
+| MCP server               | https://twiggy-server-asper8.vercel.app/mcp     |
+| REST API and eval tokens | https://twiggy-server-asper8.vercel.app/api/... |
+
+### Test logins
+
+| Account | Email              | Password          | Saved profile                                      |
+| ------- | ------------------ | ----------------- | -------------------------------------------------- |
+| Demo    | `demo@example.com` | `genie-demo-2026` | Vegetarian, peanut allergy, Bengaluru, ₹500 budget |
+
+The demo account is shared, so someone may have changed its profile. For a clean account,
+sign up with any email (no confirmation needed), or use Genie as a guest. For MCP clients,
+`POST /api/eval/token` makes a fresh user with the profile you send (below).
 
 Genie needs no sign-up: open it and ask, for example, "veg lunch under ₹300". You can also
 use the mic button to speak your message. After you order, the tracker shows a Cancel button
@@ -37,12 +47,12 @@ with a bar that empties as the order nears dispatch.
 To use the MCP server from your own assistant, get a token and add the server:
 
 ```sh
-TOKEN=$(curl -s -X POST https://twiggy-server-git-release-v01-build-asper8.vercel.app/api/eval/token \
+TOKEN=$(curl -s -X POST https://twiggy-server-asper8.vercel.app/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' | jq -r .token)
 
 claude mcp add --transport http twiggy \
-  https://twiggy-server-git-release-v01-build-asper8.vercel.app/mcp \
+  https://twiggy-server-asper8.vercel.app/mcp \
   --header "Authorization: Bearer $TOKEN"
 ```
 
@@ -60,6 +70,10 @@ only needed for a local Postgres.
 pnpm install
 pnpm dev          # server on :8787 (tsx watch) + Genie on :3000 (next dev)
 ```
+
+Every setting is listed with its default in [`apps/server/.env.example`](apps/server/.env.example)
+and [`apps/web/.env.example`](apps/web/.env.example). None is needed to start. Without an LLM
+key, set `GENIE_MODEL=stub` in `apps/web/.env.local` to try Genie with a scripted offline model.
 
 With no `DATABASE_URL`, the server uses an in-memory repository seeded from `data/`, so
 nothing else is needed. To use Postgres:
@@ -291,7 +305,7 @@ Dockerfile.vercel   server container for Vercel (build context = repo root)
 | `pnpm dev`                                             | all dev servers (Turborepo)                                             |
 | `pnpm build`                                           | server `dist/` + web `.next/`                                           |
 | `pnpm test`                                            | Vitest unit tests in every package                                      |
-| `pnpm test:integration`, `pnpm test:mcp`               | REST integration suite (63) and MCP trap suite (46), in process         |
+| `pnpm test:integration`, `pnpm test:mcp`               | REST integration suite (73) and MCP trap suite (49), in process         |
 | `pnpm verify`                                          | typecheck + test + build                                                |
 | `pnpm smoke http://localhost:8787`                     | MCP smoke client (27 checks) against a running server                   |
 | `pnpm typecheck`, `pnpm lint`, `pnpm format:check`     | the CI quality gates                                                    |
@@ -304,6 +318,61 @@ production. Everything is hosted on Vercel from GitHub: the server as a containe
 (`Dockerfile.vercel`), Genie as a Next.js project (`apps/web`), and Postgres on Neon from the
 Vercel Marketplace. Genie stores each conversation on the server after every turn, so any
 instance can continue it.
+
+## Feature status
+
+| Area                                                                                            | Status    | Notes                                                                                                             |
+| ----------------------------------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------- |
+| Commerce API: restaurants, menus, carts, orders, order-status simulator                         | Done      | REST under `/api/v1`, seeded from `data/` with dataset ids unchanged                                              |
+| MCP server: the 8 required tools, plus `remove_from_cart` and `clear_cart`                      | Done      | Streamable HTTP at `/mcp`, bearer token per user                                                                  |
+| Eval contract `POST /api/eval/token`                                                            | Done      | Fresh user per call, token usable as the MCP bearer                                                               |
+| Guardrails: allergen, diet, budget, second yes above ₹2,000, closed restaurant, confirmation id | Done      | In `packages/domain`, shared by REST, MCP and Genie                                                               |
+| Untrusted restaurant text (prompt injections)                                                   | Done      | Flagged descriptions are never served to a model                                                                  |
+| Genie: streaming chat, visible tool calls, live cart, order tracker, one-click cancel           | Done      | Cancel allowed until the order is out for delivery                                                                |
+| Accounts: sign up, log in, food profile with a display name                                     | Done      |                                                                                                                   |
+| Connect page: make, list and revoke assistant tokens                                            | Done      |                                                                                                                   |
+| Voice input, "your usual" memory, Hinglish                                                      | Done      | Voice uses the browser's speech-to-text where supported                                                           |
+| Evals: trap suite (no LLM) and intent suite (LLM)                                               | Done      | See [Evals](#evals)                                                                                               |
+| Forgot password by emailed code                                                                 | Partial   | The flow works, but no email service is connected: the code goes to the server log, and production sends no email |
+| Delivery tracking                                                                               | Simulated | Status is worked out from the order time and ETA (`SIM_SPEED` speeds it up); there are no real delivery partners  |
+| Payments                                                                                        | Not built | Orders are placed without payment                                                                                 |
+
+## AI usage log
+
+### What I did
+
+- **Planned it.** I worked out the design in a claude.ai project thread: a TypeScript
+  monorepo, every guardrail in a shared domain layer instead of the prompt, a confirmation id
+  checked in a transaction, order status derived from time instead of a background job, and
+  treating restaurant text as untrusted. That became [docs/PLAN.md](docs/PLAN.md) and the
+  handoff notes in [CLAUDE.md](CLAUDE.md).
+- **Made the calls.** I moved hosting from Fly.io to Vercel and Neon, dropped a local-model
+  idea to keep the scope focused, chose to let cancel work until the order is out for
+  delivery, and chose to keep tool calls visible in the chat. I also decided to keep Genie's
+  model private, and I designed the account features (display names, a token list with
+  revoke, and password reset by an emailed code instead of a link).
+- **Designed the UI.** I set the look and layout of Genie:
+  - a slideshow of food photos behind a frosted-glass chat, from a design reference I chose;
+  - the dashboard layout from my own mockup: a floating header, a welcome screen with
+    suggestion chips, a rounded input bar with the mic, and the cart panel beside the chat;
+  - plus, minus, remove and clear buttons on the cart;
+  - "Your food profile" showing your name, and the three-step forgot-password screen;
+  - keeping every tool call visible under Genie's replies.
+- **Tested it and found bugs.** I tried every change locally before it was pushed and again
+  on the live deployments. That's how I found that clearing the cart from chat didn't work,
+  which led to the `remove_from_cart` and `clear_cart` tools.
+- **Ran the releases.** I set up the repo, Vercel and Neon, reviewed each pull request and
+  merged to production.
+
+### What AI did
+
+- **Claude Code wrote most of the code** in the Antigravity IDE, working from the plan and
+  my decisions above.
+- **Checking it:** the rules that matter are in code and covered by tests (unit tests, the
+  REST integration suite, the MCP trap suite and the evals). CI also runs typecheck, lint,
+  CodeQL, Gitleaks and `pnpm audit` on every pull request.
+- **Inside the product:** Genie uses a hosted model through the Vercel AI SDK, called only
+  from the server, so the key never reaches the browser. The intent evals use a model too.
 
 ## Scoring map
 
