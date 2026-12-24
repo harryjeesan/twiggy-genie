@@ -5,7 +5,12 @@ import { ConnectPanel } from '@/components/connect/connect-panel';
 import { currentSession } from '@/lib/current-session';
 import { accountApiUrl } from '@/lib/genie-session';
 
-export const metadata: Metadata = { title: 'Connect an AI assistant · Twiggy Genie' };
+export const metadata: Metadata = {
+  title: 'Connect an AI assistant',
+  description:
+    'Use Twiggy from any AI assistant that supports MCP: get a personal token and add the Twiggy server in a few steps.',
+  alternates: { canonical: '/connect' },
+};
 export const dynamic = 'force-dynamic';
 
 export default async function ConnectPage() {
