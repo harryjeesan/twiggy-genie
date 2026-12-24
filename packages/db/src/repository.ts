@@ -15,6 +15,11 @@ import type {
 } from './types.js';
 
 /** What place_order writes once every check has passed. */
+/** What a profile save sends. Leaving out `displayName` keeps the saved one. */
+export type ProfileInput = Omit<Profile, 'userId' | 'updatedAt' | 'displayName'> & {
+  displayName?: string | null;
+};
+
 export interface PlaceOrderPlan {
   restaurantId: string;
   items: Order['items'];
@@ -58,7 +63,8 @@ export interface Repository {
   getUserByEmail(email: string): Promise<User | null>;
   getUserById(id: string): Promise<User | null>;
 
-  upsertProfile(userId: string, input: Omit<Profile, 'userId' | 'updatedAt'>): Promise<Profile>;
+  /** `displayName` left out keeps the saved one; `null` clears it. */
+  upsertProfile(userId: string, input: ProfileInput): Promise<Profile>;
   getProfile(userId: string): Promise<Profile | null>;
 
   /** Genie chat state for one browser session. `null` when absent or owned by another user. */

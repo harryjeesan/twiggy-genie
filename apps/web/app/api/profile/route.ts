@@ -29,6 +29,7 @@ export async function PUT(request: NextRequest) {
     method: 'PUT',
     token,
     body: {
+      display_name: body.display_name,
       diet: body.diet,
       allergens: body.allergens,
       city: body.city,

@@ -64,6 +64,7 @@ describe('POST /api/eval/token accepts variations of the contract body', () => {
       lat: null,
       lng: null,
       budget: 500,
+      display_name: null,
     });
   });
 

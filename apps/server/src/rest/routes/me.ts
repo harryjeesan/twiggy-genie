@@ -30,6 +30,7 @@ meRouter.get('/profile', async (c) => {
     lat: profile?.lat ?? null,
     lng: profile?.lng ?? null,
     budget: user.budget,
+    display_name: profile?.displayName ?? null,
   });
 });
 
@@ -45,6 +46,16 @@ const ProfileSchema = z
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
     budget: z.number().int().nonnegative().optional(),
+    /** Optional name shown in the app. "" clears it; left out keeps the saved one. */
+    display_name: z
+      .string()
+      .trim()
+      .max(40, 'Name must be 40 characters or fewer.')
+      .regex(
+        /^[\p{L}\p{M}\p{N} .'-]*$/u,
+        'Use letters, numbers, spaces, dots, dashes or apostrophes.',
+      )
+      .optional(),
   })
   .superRefine((p, ctx) => {
     if ((p.lat == null) !== (p.lng == null)) {
@@ -105,6 +116,9 @@ meRouter.put('/profile', async (c) => {
     lat: parsed.data.lat ?? null,
     lng: parsed.data.lng ?? null,
     defaultBudgetPaise: parsed.data.budget != null ? rupeesToPaise(parsed.data.budget) : null,
+    ...(parsed.data.display_name !== undefined
+      ? { displayName: parsed.data.display_name || null }
+      : {}),
   });
 
   return c.json({
@@ -115,6 +129,7 @@ meRouter.put('/profile', async (c) => {
     lat: profile.lat,
     lng: profile.lng,
     budget: profile.defaultBudgetPaise != null ? paiseToRupees(profile.defaultBudgetPaise) : null,
+    display_name: profile.displayName,
   });
 });
 

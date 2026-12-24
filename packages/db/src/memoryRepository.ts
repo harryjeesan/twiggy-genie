@@ -15,6 +15,7 @@ import type {
   PlaceOrderDecision,
   PlaceOrderResult,
   PlaceOrderState,
+  ProfileInput,
   Repository,
 } from './repository.js';
 import type {
@@ -125,11 +126,12 @@ export class MemoryRepository implements Repository {
     return this.users.get(id) ?? null;
   }
 
-  async upsertProfile(
-    userId: string,
-    input: Omit<Profile, 'userId' | 'updatedAt'>,
-  ): Promise<Profile> {
-    const profile: Profile = { userId, ...input, updatedAt: new Date() };
+  async upsertProfile(userId: string, input: ProfileInput): Promise<Profile> {
+    const displayName =
+      input.displayName !== undefined
+        ? input.displayName
+        : (this.profiles.get(userId)?.displayName ?? null);
+    const profile: Profile = { userId, ...input, displayName, updatedAt: new Date() };
     this.profiles.set(userId, profile);
     return profile;
   }

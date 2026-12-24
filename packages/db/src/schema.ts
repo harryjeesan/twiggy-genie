@@ -44,6 +44,8 @@ export const profiles = pgTable('profiles', {
   lat: real('lat'),
   lng: real('lng'),
   defaultBudgetPaise: integer('default_budget_paise'),
+  /** What the user wants to be called in the app ("Harry's food profile"). Optional. */
+  displayName: text('display_name'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

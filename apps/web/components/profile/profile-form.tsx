@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { FieldError, FormAlert, Input, Label, inputClassName } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 export interface ProfileFormValue {
+  displayName: string;
   diet: string;
   allergens: string[];
   city: string;
@@ -25,6 +27,10 @@ function areaFor(areas: CityAreas, city: string, lat: number | null, lng: number
   if (lat == null || lng == null) return '';
   return areas[city]?.find((a) => a.lat === lat && a.lng === lng)?.name ?? '';
 }
+
+/** Same rule as the server: letters, marks, digits, spaces and . ' - only. */
+const NAME_PATTERN = /^[\p{L}\p{M}\p{N} .'-]*$/u;
+export const NAME_MAX = 40;
 
 const DIET_INFO: Record<string, { label: string; hint: string }> = {
   jain: { label: 'Jain', hint: 'Vegetarian, no egg, onion, garlic or root vegetables' },
@@ -53,6 +59,8 @@ export function ProfileForm({
   areas: CityAreas;
   welcome: boolean;
 }) {
+  const router = useRouter();
+  const [displayName, setDisplayName] = useState(initial.displayName);
   const [diet, setDiet] = useState(initial.diet);
   const [selected, setSelected] = useState<string[]>(
     initial.allergens.filter((a) => canonicalAllergens.includes(a)),
@@ -73,7 +81,16 @@ export function ProfileForm({
     initial.city && !cities.includes(initial.city) ? [initial.city, ...cities] : cities;
 
   function validate() {
-    const errors: { diet?: string; city?: string; budget?: string; address?: string } = {};
+    const errors: {
+      name?: string;
+      diet?: string;
+      city?: string;
+      budget?: string;
+      address?: string;
+    } = {};
+    const name = displayName.trim();
+    if (name.length > NAME_MAX) errors.name = `Keep your name to ${NAME_MAX} characters.`;
+    else if (!NAME_PATTERN.test(name)) errors.name = "Use letters, numbers, spaces and . ' - only.";
     if (!diets.includes(diet)) errors.diet = 'Choose your diet.';
     if (!city) errors.city = 'Choose your city.';
     const n = Number(budget);
@@ -108,6 +125,7 @@ export function ProfileForm({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          display_name: displayName.trim(),
           diet,
           allergens: [...selected, ...extra],
           city,
@@ -116,7 +134,11 @@ export function ProfileForm({
           budget: Number(budget),
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as ProfileFormValue & { error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        allergens: string[];
+        display_name?: string | null;
+        error?: string;
+      };
       if (!res.ok) {
         setError(body.error ?? 'Could not save your profile. Please try again.');
         return;
@@ -128,7 +150,10 @@ export function ProfileForm({
       // Show what the server stored (it normalises synonyms like "nuts").
       setSelected(body.allergens.filter((a) => canonicalAllergens.includes(a)));
       setOther(body.allergens.filter((a) => !canonicalAllergens.includes(a)).join(', '));
+      setDisplayName(body.display_name ?? '');
       setSaved(true);
+      // Re-render the page title with the saved name.
+      router.refresh();
     } catch {
       setError('Could not reach the server. Check your connection and try again.');
     } finally {
@@ -147,6 +172,24 @@ export function ProfileForm({
           </Link>
         </FormAlert>
       )}
+
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="display-name">Your name (optional)</Label>
+        <Input
+          id="display-name"
+          autoComplete="given-name"
+          placeholder="e.g. Harry"
+          maxLength={NAME_MAX}
+          disabled={busy}
+          value={displayName}
+          aria-invalid={errors.name ? true : undefined}
+          onChange={(e) => {
+            setDisplayName(e.target.value);
+            setSaved(false);
+          }}
+        />
+        <FieldError>{errors.name}</FieldError>
+      </div>
 
       <fieldset className="flex flex-col gap-2" disabled={busy}>
         <legend className="mb-1 text-xs font-medium text-muted-foreground">Diet</legend>

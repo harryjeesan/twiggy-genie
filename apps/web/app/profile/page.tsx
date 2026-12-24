@@ -63,7 +63,11 @@ export default async function ProfilePage({
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            {isWelcome ? 'Create your food profile' : 'Your food profile'}
+            {isWelcome
+              ? 'Create your food profile'
+              : res.ok && res.data?.display_name
+                ? `${res.data.display_name}'s food profile`
+                : 'Your food profile'}
           </CardTitle>
           <p className="text-xs text-muted-foreground">
             {isWelcome
@@ -75,6 +79,7 @@ export default async function ProfilePage({
           {res.ok && res.data ? (
             <ProfileForm
               initial={{
+                displayName: res.data.display_name ?? '',
                 diet: res.data.diet,
                 allergens: res.data.allergens,
                 city: res.data.city,
