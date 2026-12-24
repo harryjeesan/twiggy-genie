@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 
+// The logo links home (Genie), so it isn't repeated here.
 const LINKS = [
-  { href: '/', label: 'Genie' },
   { href: '/profile', label: 'Profile' },
   { href: '/connect', label: 'Connect' },
 ];
@@ -13,14 +13,14 @@ const LINKS = [
 export function NavLinks() {
   const pathname = usePathname();
   return (
-    <nav className="flex items-center gap-1 text-sm">
+    <nav className="flex items-center gap-2 text-[15px]">
       {LINKS.map((l) => (
         <Link
           key={l.href}
           href={l.href}
           className={cn(
-            'rounded-[var(--radius)] px-3 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
-            pathname === l.href && 'bg-muted text-foreground',
+            'rounded-lg px-3 py-1.5 font-medium text-foreground/85 transition-colors hover:text-primary',
+            pathname === l.href && 'text-primary',
           )}
         >
           {l.label}

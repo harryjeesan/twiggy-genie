@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatPanel, type ChatPanelHandle } from '@/components/chat/chat-panel';
 import { CartPanel } from '@/components/cart/cart-panel';
@@ -61,29 +60,12 @@ export function GenieApp({ guest }: { guest: boolean }) {
   }, [cart, cartReadAt, preview, setPreview]);
 
   return (
-    <main className="mx-auto flex h-full max-w-6xl flex-col gap-4 p-4 lg:flex-row">
-      <section className="glass flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)]">
-        <header className="border-b border-border p-3">
-          <h1 className="text-sm font-semibold">Twiggy Genie</h1>
-          <p className="text-xs text-muted-foreground">
-            Order food through MCP tools -- every call is shown below.
-          </p>
-          {guest && (
-            <p className="mt-2 rounded-[var(--radius)] border border-primary/30 bg-primary/10 px-2 py-1.5 text-xs">
-              You&apos;re chatting as a <span className="font-medium">Guest</span> with a demo
-              profile (veg, no peanuts, Bengaluru, ₹500).{' '}
-              <Link
-                href="/signup"
-                className="font-medium text-primary underline-offset-2 hover:underline"
-              >
-                Sign up to save your profile and orders
-              </Link>
-              .
-            </p>
-          )}
-        </header>
+    <main className="flex h-full flex-col gap-6 px-4 pb-4 pt-2 sm:px-7 sm:pb-7 lg:flex-row">
+      <h1 className="sr-only">Twiggy Genie</h1>
+      <section className="glass flex min-h-[70vh] min-w-0 flex-1 flex-col overflow-hidden rounded-3xl lg:min-h-0">
         <ChatPanel
           ref={chatRef}
+          guest={guest}
           onCartMightHaveChanged={refreshCart}
           onPreview={setPreview}
           onHighValueAckNeeded={() => setAwaitingSecondYes(true)}
@@ -94,7 +76,7 @@ export function GenieApp({ guest }: { guest: boolean }) {
           }}
         />
       </section>
-      <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80 lg:overflow-y-auto">
+      <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-[300px] lg:overflow-y-auto">
         <CartPanel
           cart={cart}
           disabled={chatBusy || confirming}
