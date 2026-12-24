@@ -9,7 +9,11 @@ import { DEFAULT_DEMO_PROFILE } from '@/lib/genie-session';
 import { formatRupees } from '@/lib/utils';
 import { callTwiggyApi, type ApiProfile } from '@/lib/twiggy-api';
 
-export const metadata: Metadata = { title: 'Profile · Twiggy Genie' };
+export const metadata: Metadata = {
+  title: 'Profile',
+  // Personal page: never in search results.
+  robots: { index: false, follow: false },
+};
 export const dynamic = 'force-dynamic';
 
 export default async function ProfilePage({

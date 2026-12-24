@@ -18,7 +18,13 @@ export function jsonResponse(
 ): Response {
   return new Response(JSON.stringify(data), {
     status: init?.status ?? 200,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...init?.headers },
+    // Every JSON reply here is about one user's session (cart, profile, chat) or an action,
+    // so no browser or shared cache may keep it. A route can still pass its own Cache-Control.
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      ...init?.headers,
+    },
   });
 }
 
