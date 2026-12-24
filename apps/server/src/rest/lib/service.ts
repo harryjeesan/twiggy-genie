@@ -79,6 +79,7 @@ export async function resolveToken(repo: Repository, token: string): Promise<Aut
   if (!profile) return null;
   return {
     userId: user.id,
+    tokenId: record.id,
     diet: profile.diet,
     allergens: profile.allergens as Allergen[],
     city: profile.city,

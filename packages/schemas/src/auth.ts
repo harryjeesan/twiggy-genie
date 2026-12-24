@@ -19,5 +19,7 @@ export const AuthedUserSchema = z.object({
   /** Rupees. Soft budget used for warnings (view_cart/preview), distinct from
    *  the hard ₹2,000 high-value ack gate (HIGH_VALUE_THRESHOLD_RUPEES). */
   budget: RupeesSchema,
+  /** The bearer token this request used, so "your tokens" can mark it and refuse to revoke it. */
+  tokenId: EntityIdSchema.optional(),
 });
 export type AuthedUser = z.infer<typeof AuthedUserSchema>;

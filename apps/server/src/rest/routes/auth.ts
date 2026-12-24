@@ -52,6 +52,7 @@ authRouter.post('/signup', async (c) => {
     tokenHash: hashToken(token),
     scope: 'mcp',
     expiresAt: null,
+    label: 'login',
   });
   return c.json({ token }, 201);
 });
@@ -80,6 +81,7 @@ authRouter.post('/login', async (c) => {
     tokenHash: hashToken(token),
     scope: 'mcp',
     expiresAt: null,
+    label: 'login',
   });
   return c.json({ token });
 });

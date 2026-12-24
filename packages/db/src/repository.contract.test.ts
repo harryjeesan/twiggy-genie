@@ -229,6 +229,32 @@ describe.each(factories)('%s', (_name, factory) => {
       expect((await repo.getTokenByHash(hash))?.revokedAt).toBeInstanceOf(Date);
       expect(await repo.getTokenByHash('missing')).toBeNull();
     });
+
+    it('lists only usable MCP tokens, newest first, with their label', async () => {
+      const u = await newUser();
+      const other = await newUser();
+      const now = new Date();
+      const mk = (userId: string, extra: Partial<Parameters<typeof repo.createToken>[0]> = {}) =>
+        repo.createToken({
+          userId,
+          tokenHash: `hash-${randomUUID()}`,
+          scope: 'mcp',
+          expiresAt: null,
+          ...extra,
+        });
+      const login = await mk(u.id, { label: 'login' });
+      await new Promise((r) => setTimeout(r, 5));
+      const assistant = await mk(u.id, { label: 'assistant' });
+      const revoked = await mk(u.id);
+      await repo.revokeToken(revoked.id);
+      await mk(u.id, { expiresAt: new Date(now.getTime() - 1000) });
+      await mk(u.id, { scope: 'eval' });
+      await mk(other.id);
+
+      const listed = await repo.listActiveTokens(u.id, now);
+      expect(listed.map((t) => t.id)).toEqual([assistant.id, login.id]);
+      expect(listed.map((t) => t.label)).toEqual(['assistant', 'login']);
+    });
   });
 
   describe('cart', () => {
