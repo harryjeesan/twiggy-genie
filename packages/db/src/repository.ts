@@ -71,8 +71,11 @@ export interface Repository {
     tokenHash: string;
     scope: 'mcp' | 'eval';
     expiresAt: Date | null;
+    label?: 'login' | 'assistant';
   }): Promise<ApiToken>;
   getTokenByHash(tokenHash: string): Promise<ApiToken | null>;
+  /** The user's usable MCP tokens (not revoked, not expired), newest first. */
+  listActiveTokens(userId: string, now: Date): Promise<ApiToken[]>;
   revokeToken(id: string): Promise<void>;
 
   // --- catalogue (read-only, seeded) --------------------------------------

@@ -60,6 +60,8 @@ export const apiTokens = pgTable(
       .default('mcp'),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** Where it came from, shown on the Connect page: 'login' (sign up / log in) or 'assistant'. */
+    label: text('label', { enum: ['login', 'assistant'] }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

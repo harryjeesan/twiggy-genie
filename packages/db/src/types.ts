@@ -35,6 +35,8 @@ export interface ApiToken {
   scope: 'mcp' | 'eval';
   expiresAt: Date | null;
   revokedAt: Date | null;
+  /** 'login' (sign up / log in), 'assistant' (made on the Connect page), or null for older tokens. */
+  label: 'login' | 'assistant' | null;
   createdAt: Date;
 }
 

@@ -25,3 +25,24 @@ export async function POST(request: NextRequest) {
   out.headers.set('Cache-Control', 'no-store');
   return out;
 }
+
+export interface TokenSummary {
+  id: string;
+  label: 'login' | 'assistant' | null;
+  created_at: string;
+  current: boolean;
+}
+
+/** GET /api/tokens -> GET /api/v1/me/tokens: the account's usable tokens (never the secrets). */
+export async function GET(request: NextRequest) {
+  const token = accountToken(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!token) return jsonResponse({ error: 'Log in to see your tokens.' }, { status: 401 });
+  const res = await callTwiggyApi<{ tokens: TokenSummary[] }>('/me/tokens', { token });
+  if (!res.ok || !res.data) {
+    return jsonResponse(
+      { error: res.error ?? 'Could not load your tokens.' },
+      { status: res.status },
+    );
+  }
+  return jsonResponse(res.data);
+}

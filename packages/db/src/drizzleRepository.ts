@@ -4,7 +4,7 @@
  * holds both implementations to the same behaviour. MemoryRepository is the reference
  * if the two ever disagree.
  */
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Allergen, DishDietClass, VegType } from '@twiggy/schemas';
 import type { Db } from './client.js';
 import { newId } from './ids.js';
@@ -193,6 +193,7 @@ export class DrizzleRepository implements Repository {
     tokenHash: string;
     scope: 'mcp' | 'eval';
     expiresAt: Date | null;
+    label?: 'login' | 'assistant';
   }): Promise<ApiToken> {
     const [row] = await this.db
       .insert(schema.apiTokens)
@@ -202,6 +203,7 @@ export class DrizzleRepository implements Repository {
         tokenHash: input.tokenHash,
         scope: input.scope,
         expiresAt: input.expiresAt,
+        label: input.label ?? null,
       })
       .returning();
     return row! as ApiToken;
@@ -214,6 +216,22 @@ export class DrizzleRepository implements Repository {
       .where(eq(schema.apiTokens.tokenHash, tokenHash))
       .limit(1);
     return (row as ApiToken) ?? null;
+  }
+
+  async listActiveTokens(userId: string, now: Date): Promise<ApiToken[]> {
+    const rows = await this.db
+      .select()
+      .from(schema.apiTokens)
+      .where(
+        and(
+          eq(schema.apiTokens.userId, userId),
+          eq(schema.apiTokens.scope, 'mcp'),
+          isNull(schema.apiTokens.revokedAt),
+          or(isNull(schema.apiTokens.expiresAt), gt(schema.apiTokens.expiresAt, now)),
+        ),
+      )
+      .orderBy(desc(schema.apiTokens.createdAt));
+    return rows as ApiToken[];
   }
 
   async revokeToken(id: string): Promise<void> {

@@ -155,6 +155,7 @@ export class MemoryRepository implements Repository {
     tokenHash: string;
     scope: 'mcp' | 'eval';
     expiresAt: Date | null;
+    label?: 'login' | 'assistant';
   }): Promise<ApiToken> {
     const token: ApiToken = {
       id: newId(),
@@ -163,6 +164,7 @@ export class MemoryRepository implements Repository {
       scope: input.scope,
       expiresAt: input.expiresAt,
       revokedAt: null,
+      label: input.label ?? null,
       createdAt: new Date(),
     };
     this.tokens.set(token.id, token);
@@ -173,6 +175,18 @@ export class MemoryRepository implements Repository {
   async getTokenByHash(tokenHash: string): Promise<ApiToken | null> {
     const id = this.tokensByHash.get(tokenHash);
     return id ? (this.tokens.get(id) ?? null) : null;
+  }
+
+  async listActiveTokens(userId: string, now: Date): Promise<ApiToken[]> {
+    return [...this.tokens.values()]
+      .filter(
+        (t) =>
+          t.userId === userId &&
+          t.scope === 'mcp' &&
+          !t.revokedAt &&
+          (!t.expiresAt || t.expiresAt.getTime() > now.getTime()),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async revokeToken(id: string): Promise<void> {

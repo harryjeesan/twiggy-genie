@@ -167,8 +167,47 @@ meRouter.post('/tokens', async (c) => {
     tokenHash: hashToken(token),
     scope: 'mcp',
     expiresAt: null,
+    label: 'assistant',
   });
   return c.json({ token }, 201);
+});
+
+/**
+ * The user's usable tokens, newest first: id, where it came from, when it was made, and
+ * whether it is the one making this request. Never the token itself (only its hash is stored).
+ */
+meRouter.get('/tokens', async (c) => {
+  const user = c.get('authedUser');
+  const tokens = await createRepository().listActiveTokens(user.userId, new Date());
+  return c.json({
+    tokens: tokens.map((t) => ({
+      id: t.id,
+      label: t.label,
+      created_at: t.createdAt.toISOString(),
+      current: t.id === user.tokenId,
+    })),
+  });
+});
+
+/** Revokes one of the user's tokens. The token making the request can't revoke itself: log out instead. */
+meRouter.delete('/tokens/:id', async (c) => {
+  const user = c.get('authedUser');
+  const id = c.req.param('id');
+  const repo = createRepository();
+  const mine = (await repo.listActiveTokens(user.userId, new Date())).find((t) => t.id === id);
+  // Someone else's token, a revoked one and a made-up id all look the same: not found.
+  if (!mine) return c.json({ code: 'NOT_FOUND', message: 'No such token.' }, 404);
+  if (mine.id === user.tokenId) {
+    return c.json(
+      {
+        code: 'TOKEN_IN_USE',
+        message: 'This is the token this browser is using. Log out to end it.',
+      },
+      409,
+    );
+  }
+  await repo.revokeToken(mine.id);
+  return c.body(null, 204);
 });
 
 /** Last 5 orders (newest first) with restaurant name + items, for Genie's "your usual from X". */
