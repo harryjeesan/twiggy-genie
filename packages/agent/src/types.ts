@@ -92,6 +92,8 @@ export const TOOL_NAMES = [
   'get_menu',
   'add_to_cart',
   'view_cart',
+  'remove_from_cart',
+  'clear_cart',
   'preview_order',
   'place_order',
   'track_order',

@@ -271,3 +271,22 @@ describe('recordExchange (LLM transcript)', () => {
     ]);
   });
 });
+
+describe('remove_from_cart / clear_cart on the mock server', () => {
+  it('removes some, then all, then clears', async () => {
+    const token = await mintTokenViaHttp(mock.url, veg);
+    const session = await connectToMcpServer({ url: mock.mcpUrl, bearerToken: token });
+    try {
+      const added = await session.callTool('add_to_cart', { dish_id: 'D0001', quantity: 3 });
+      expect(added.isError).toBe(false);
+      const less = await session.callTool('remove_from_cart', { dish_id: 'D0001', quantity: 1 });
+      expect((less.data as { items: Array<{ quantity: number }> }).items[0]?.quantity).toBe(2);
+      const missing = await session.callTool('remove_from_cart', { dish_id: 'D0003' });
+      expect(missing.isError).toBe(true);
+      const cleared = await session.callTool('clear_cart');
+      expect((cleared.data as { items: unknown[] }).items).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  }, 60_000);
+});

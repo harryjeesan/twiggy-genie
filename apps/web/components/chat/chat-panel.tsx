@@ -199,7 +199,8 @@ export const ChatPanel = forwardRef<
                 : t,
             ),
           }));
-          if (['add_to_cart', 'view_cart'].includes(event.name)) sawCartTool = true;
+          if (['add_to_cart', 'view_cart', 'remove_from_cart', 'clear_cart'].includes(event.name))
+            sawCartTool = true;
           const data = toolData(event.result);
           if (event.name === 'preview_order' && !event.isError && data?.confirmation_id) {
             onPreview(data as unknown as PreviewOrderOutput);

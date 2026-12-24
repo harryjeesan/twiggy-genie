@@ -17,9 +17,11 @@ const NOON = istTime(12, 30);
 const TOOL_NAMES = [
   'add_to_cart',
   'cancel_order',
+  'clear_cart',
   'get_menu',
   'place_order',
   'preview_order',
+  'remove_from_cart',
   'search_restaurants',
   'track_order',
   'view_cart',
@@ -110,7 +112,7 @@ describe('auth', () => {
 });
 
 describe('tools/list', () => {
-  it('exposes exactly the 8 tools, each with input + output schemas and no user id field', async () => {
+  it('exposes the 8 brief tools plus remove_from_cart and clear_cart, each with input + output schemas and no user id field', async () => {
     const c = await newUser();
     const { tools } = await c.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
@@ -375,6 +377,45 @@ describe('quantity and cart rules', () => {
     const c = await newUser();
     expect((await c.err('add_to_cart', { dish_id: 'D9999', quantity: 1 })).code).toBe('NOT_FOUND');
     expect((await c.err('get_menu', { restaurant_id: 'R999' })).code).toBe('NOT_FOUND');
+    await c.close();
+  });
+});
+
+describe('remove_from_cart and clear_cart', () => {
+  it('takes some off, then the whole line, by dish id', async () => {
+    const c = await newUser({ diet: 'veg' });
+    await c.ok('add_to_cart', { dish_id: D_VEG_NOT_JAIN, quantity: 3 });
+    await c.ok('add_to_cart', { dish_id: D_JAIN, quantity: 1 });
+    const less = await c.ok('remove_from_cart', { dish_id: D_VEG_NOT_JAIN, quantity: 2 });
+    expect(
+      less.items.map((i: { dish_id: string; quantity: number }) => [i.dish_id, i.quantity]),
+    ).toEqual(
+      expect.arrayContaining([
+        [D_VEG_NOT_JAIN, 1],
+        [D_JAIN, 1],
+      ]),
+    );
+    const gone = await c.ok('remove_from_cart', { dish_id: D_VEG_NOT_JAIN });
+    expect(gone.items.map((i: { dish_id: string }) => i.dish_id)).toEqual([D_JAIN]);
+    expect((await c.err('remove_from_cart', { dish_id: D_VEG_NOT_JAIN })).code).toBe('NOT_FOUND');
+    expect((await c.err('remove_from_cart', { dish_id: D_JAIN, quantity: 0 })).code).toBe(
+      'QUANTITY_INVALID',
+    );
+    await c.close();
+  });
+
+  it('clear_cart empties the cart, is fine when already empty, and kills an old preview', async () => {
+    const c = await newUser({ diet: 'veg' });
+    await c.ok('add_to_cart', { dish_id: D_VEG_NOT_JAIN, quantity: 1 });
+    const { confirmation_id } = await c.ok('preview_order');
+    const empty = await c.ok('clear_cart');
+    expect(empty.items).toEqual([]);
+    expect(empty.restaurant_id).toBeNull();
+    expect((await c.ok('clear_cart')).items).toEqual([]);
+    expect(['CONFIRMATION_STALE', 'CART_EMPTY']).toContain(
+      (await c.err('place_order', { confirmation_id })).code,
+    );
+    expect((await c.err('remove_from_cart', { dish_id: D_VEG_NOT_JAIN })).code).toBe('NOT_FOUND');
     await c.close();
   });
 });

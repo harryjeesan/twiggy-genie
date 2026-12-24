@@ -87,6 +87,8 @@ REST under `/api/v1`, documented with OpenAPI generated from the Zod schemas.
 | `get_menu` | restaurant\_id | dishes with diet, allergens, spice, price, `safe_for_you` + reason | Description returned in a `untrusted_text` field |
 | `add_to_cart` | dish\_id, quantity, replace\_cart? | cart | Rejects allergen, diet, closed, other-restaurant conflict |
 | `view_cart` | none | cart, totals, eta, budget status |  |
+| `remove_from_cart` (added) | dish\_id, quantity? | cart | Omit quantity to remove the dish; a changed cart makes any preview stale |
+| `clear_cart` (added) | none | empty cart | Only when the user asks; makes any preview stale |
 | `preview_order` | none | confirmation\_id, expires\_at, items, total, eta, warnings, `requires_high_value_ack` | Re-validates everything; stores hash of cart |
 | `place_order` | confirmation\_id, acknowledge\_high\_value? | order\_id, status, eta | Fails without a valid, unexpired, unused id matching the current cart |
 | `track_order` | order\_id | status, timeline, eta\_remaining | Own orders only |

@@ -34,6 +34,7 @@ import {
   SearchRestaurantsInputSchema,
   GetMenuInputSchema,
   AddToCartInputSchema,
+  RemoveFromCartInputSchema,
   PlaceOrderInputSchema,
   TrackOrderInputSchema,
   CancelOrderInputSchema,
@@ -406,6 +407,35 @@ function buildServer(token: string) {
     { title: 'View cart', description: 'View the current cart, totals, ETA and budget status.' },
     async () => {
       const user = requireUser(token);
+      return toolOk(serializeCart(user.cart, user));
+    },
+  );
+
+  server.registerTool(
+    'remove_from_cart',
+    {
+      title: 'Remove from cart',
+      description:
+        'Take a dish off the cart by dish_id; omit quantity to remove it completely. Returns the cart.',
+      inputSchema: RemoveFromCartInputSchema.shape,
+    },
+    async ({ dish_id, quantity }) => {
+      const user = requireUser(token);
+      const line = user.cart.items.get(dish_id);
+      if (!line) return toolError('NOT_FOUND', 'That dish is not in the cart.', 'call view_cart');
+      if (quantity === undefined || quantity >= line.quantity) user.cart.items.delete(dish_id);
+      else user.cart.items.set(dish_id, { ...line, quantity: line.quantity - quantity });
+      if (user.cart.items.size === 0) user.cart = { restaurantId: null, items: new Map() };
+      return toolOk(serializeCart(user.cart, user));
+    },
+  );
+
+  server.registerTool(
+    'clear_cart',
+    { title: 'Clear cart', description: 'Empty the cart. Returns the empty cart.' },
+    async () => {
+      const user = requireUser(token);
+      user.cart = { restaurantId: null, items: new Map() };
       return toolOk(serializeCart(user.cart, user));
     },
   );
