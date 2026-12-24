@@ -73,6 +73,8 @@ export interface DomainPort {
 
   addToCart(user: AuthedUser, input: WireAddToCartInput): Promise<WireCartView>;
   viewCart(user: AuthedUser): Promise<WireCartView>;
+  removeFromCart(user: AuthedUser, dishId: string, quantity?: number): Promise<WireCartView>;
+  clearCart(user: AuthedUser): Promise<WireCartView>;
 
   previewOrder(user: AuthedUser): Promise<PreviewOrderOutput>;
   placeOrder(user: AuthedUser, input: PlaceOrderInput): Promise<PlaceOrderOutput>;

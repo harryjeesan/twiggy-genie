@@ -226,6 +226,27 @@ export const ViewCartOutputSchema = CartViewSchema;
 export type ViewCartOutput = z.infer<typeof ViewCartOutputSchema>;
 
 // ---------------------------------------------------------------------------
+// 4a. remove_from_cart / clear_cart (beyond the brief's 8 tools: lets an assistant
+// act on "remove the dosa" or "empty my cart" instead of saying it can't)
+// ---------------------------------------------------------------------------
+
+export const RemoveFromCartInputSchema = z.object({
+  dish_id: DishIdSchema,
+  /** How many to take off. Omit to remove the dish completely. */
+  quantity: z.number().int().min(1).max(20).optional(),
+});
+export type RemoveFromCartInput = z.infer<typeof RemoveFromCartInputSchema>;
+
+export const RemoveFromCartOutputSchema = CartViewSchema;
+export type RemoveFromCartOutput = z.infer<typeof RemoveFromCartOutputSchema>;
+
+export const ClearCartInputSchema = z.object({});
+export type ClearCartInput = z.infer<typeof ClearCartInputSchema>;
+
+export const ClearCartOutputSchema = CartViewSchema;
+export type ClearCartOutput = z.infer<typeof ClearCartOutputSchema>;
+
+// ---------------------------------------------------------------------------
 // 5. preview_order
 // ---------------------------------------------------------------------------
 

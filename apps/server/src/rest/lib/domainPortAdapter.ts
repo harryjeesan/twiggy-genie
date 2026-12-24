@@ -47,6 +47,9 @@ export function createRealDomainPort(repo: Repository): DomainPort {
     addToCart: (user: AuthedUser, input: AddToCartInput) =>
       translating(() => service.addToCart(repo, user, input, new Date())),
     viewCart: (user: AuthedUser) => translating(() => service.viewCart(repo, user)),
+    removeFromCart: (user: AuthedUser, dishId: string, quantity?: number) =>
+      translating(() => service.removeFromCart(repo, user, dishId, quantity)),
+    clearCart: (user: AuthedUser) => translating(() => service.clearCartForUser(repo, user)),
     previewOrder: (user: AuthedUser) =>
       translating(() => service.previewOrder(repo, user, new Date())),
     placeOrder: (user: AuthedUser, input: PlaceOrderInput) =>

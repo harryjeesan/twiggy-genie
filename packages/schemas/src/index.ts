@@ -166,6 +166,10 @@ export {
   AddToCartOutputSchema,
   ViewCartInputSchema,
   ViewCartOutputSchema,
+  RemoveFromCartInputSchema,
+  RemoveFromCartOutputSchema,
+  ClearCartInputSchema,
+  ClearCartOutputSchema,
   PreviewOrderInputSchema,
   PreviewOrderOutputSchema,
   PlaceOrderInputSchema,
@@ -209,6 +213,14 @@ export type {
   ViewCartInput,
   /** Output for `view_cart` (a `CartView`). */
   ViewCartOutput,
+  /** Input for `remove_from_cart`: a dish id and, optionally, how many to take off. */
+  RemoveFromCartInput,
+  /** Output for `remove_from_cart` (a `CartView`). */
+  RemoveFromCartOutput,
+  /** Input for `clear_cart` (none). */
+  ClearCartInput,
+  /** Output for `clear_cart` (an empty `CartView`). */
+  ClearCartOutput,
   /** Input for `preview_order` (none). */
   PreviewOrderInput,
   /** Output for `preview_order`: the confirmation id, expiry, re-validated totals, and warnings. */

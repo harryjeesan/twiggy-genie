@@ -124,14 +124,16 @@ async function main(): Promise<void> {
   const { tools } = await veg.client.listTools();
   const names = tools.map((t) => t.name).sort();
   check(
-    'exactly the 8 tools',
+    'the 8 brief tools plus remove_from_cart and clear_cart',
     JSON.stringify(names) ===
       JSON.stringify([
         'add_to_cart',
         'cancel_order',
+        'clear_cart',
         'get_menu',
         'place_order',
         'preview_order',
+        'remove_from_cart',
         'search_restaurants',
         'track_order',
         'view_cart',

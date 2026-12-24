@@ -385,6 +385,22 @@ export function withConfirmationGate(
     } as unknown as ToolSet[string];
   }
 
+  // Taking things off the cart means any preview shown earlier is for a different order: drop it,
+  // so a later "yes" can't reach place_order until the new cart is previewed and confirmed.
+  for (const name of ['remove_from_cart', 'clear_cart'] as const) {
+    const tool = tools[name] as ExecutableTool | undefined;
+    if (!tool || typeof tool.execute !== 'function') continue;
+    const originalExecute = tool.execute.bind(tool);
+    out[name] = {
+      ...tool,
+      execute: async (input: unknown, options: unknown) => {
+        const result = await originalExecute(input, options);
+        clearPreview(gateState);
+        return result;
+      },
+    } as unknown as ToolSet[string];
+  }
+
   const previewOrder = tools.preview_order as ExecutableTool | undefined;
   if (previewOrder && typeof previewOrder.execute === 'function') {
     const originalExecute = previewOrder.execute.bind(previewOrder);

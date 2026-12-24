@@ -421,6 +421,55 @@ export async function removeCartItem(
 }
 
 // ---------------------------------------------------------------------------
+// remove_from_cart / clear_cart (MCP)
+// ---------------------------------------------------------------------------
+
+/**
+ * Takes `quantity` of a dish off the cart, or the whole line when `quantity` is omitted or
+ * covers all of it. Addressed by dish id, which the model already knows from get_menu and
+ * view_cart. Any order preview of the old cart stops working (the cart version changes).
+ */
+export async function removeFromCart(
+  repo: Repository,
+  user: AuthedUser,
+  dishId: string,
+  quantity?: number,
+): Promise<WireCartView> {
+  const cart = await requireActiveCart(repo, user);
+  const lines = cart.items.filter((i) => i.dishId === dishId);
+  if (lines.length === 0) {
+    throw new ServiceError(
+      'NOT_FOUND',
+      'That dish is not in the cart.',
+      'Call view_cart to see what is in the cart.',
+    );
+  }
+  if (quantity !== undefined) {
+    const check = checkQuantity(quantity);
+    if (!check.ok) throw new ServiceError(toToolErrorCode(check.code), check.message, check.hint);
+  }
+  let toRemove = quantity ?? Infinity;
+  for (const line of lines) {
+    if (toRemove <= 0) break;
+    if (line.qty <= toRemove) {
+      await repo.removeCartItem(cart.id, line.id);
+      toRemove -= line.qty;
+    } else {
+      await repo.setCartItemQty(cart.id, line.id, line.qty - toRemove);
+      toRemove = 0;
+    }
+  }
+  return viewCart(repo, user);
+}
+
+/** Empties the cart. Already empty (or no cart yet) is fine: returns the empty cart. */
+export async function clearCartForUser(repo: Repository, user: AuthedUser): Promise<WireCartView> {
+  const cart = await repo.getActiveCart(user.userId);
+  if (cart && cart.items.length > 0) await repo.clearCart(cart.id);
+  return viewCart(repo, user);
+}
+
+// ---------------------------------------------------------------------------
 // preview_order / POST /orders/preview
 // ---------------------------------------------------------------------------
 

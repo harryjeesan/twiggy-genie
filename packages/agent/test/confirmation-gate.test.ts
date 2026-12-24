@@ -67,6 +67,17 @@ function fakeTools(): ToolSet {
       description: 'test',
       execute: async () => ({ items: [] }),
     },
+    clear_cart: {
+      description: 'test',
+      execute: async () => ({ items: [] }),
+    },
+    remove_from_cart: {
+      description: 'test',
+      execute: async (input: { dish_id?: string }) => {
+        if (input.dish_id === 'missing') throw new Error('NOT_FOUND');
+        return { items: [] };
+      },
+    },
   } as unknown as ToolSet;
 }
 
@@ -92,6 +103,31 @@ describe('withConfirmationGate', () => {
       confirmation_id: 'x',
     });
     expect(result).toEqual({ ok: true, input: { confirmation_id: 'x' } });
+  });
+});
+
+describe('cart removals drop the preview', () => {
+  type Exec = { execute: (i: unknown) => Promise<unknown> };
+  for (const name of ['clear_cart', 'remove_from_cart'] as const) {
+    it(`${name} succeeding closes the gate, so a later yes cannot place the old order`, async () => {
+      const state = createConfirmationGateState();
+      recordPreviewShown(state, 'x');
+      const tools = withConfirmationGate(fakeTools(), state);
+      await (tools[name] as unknown as Exec).execute({ dish_id: 'D0001' });
+      expect(state.lastPreview).toBeUndefined();
+      recordUserMessage(state, 'yes');
+      expect(canPlaceOrder(state, 'x').allowed).toBe(false);
+    });
+  }
+
+  it('a failed remove_from_cart keeps the preview', async () => {
+    const state = createConfirmationGateState();
+    recordPreviewShown(state, 'x');
+    const tools = withConfirmationGate(fakeTools(), state);
+    await expect(
+      (tools.remove_from_cart as unknown as Exec).execute({ dish_id: 'missing' }),
+    ).rejects.toThrow();
+    expect(state.lastPreview?.confirmationId).toBe('x');
   });
 });
 

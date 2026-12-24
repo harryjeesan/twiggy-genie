@@ -21,7 +21,7 @@ app, Genie. This document explains how the pieces fit, where each safety rule li
                  │  Streamable HTTP + Bearer      │  server route runs the agent loop
                  ▼                                ▼
         ┌─────────────────────── apps/server (Hono) ───────────────────────┐
-        │  /mcp  (8 tools, typed schemas)     /api/v1  (REST)   /api/eval   │
+        │  /mcp  (10 tools, typed schemas)    /api/v1  (REST)   /api/eval   │
         │        └───────────────┬───────────────┘                         │
         │                 rest/lib/service.ts  (per-user, per-request)      │
         │                         │                                         │
@@ -80,8 +80,10 @@ anyone else. Money is integer paise in the database and rupees on the wire.
 ## The MCP server
 
 `/mcp` uses the official TypeScript SDK's Streamable HTTP transport in stateless mode. The
-eight tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
-`preview_order`, `place_order`, `track_order` and `cancel_order`. Each has a Zod input and
+brief's eight tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
+`preview_order`, `place_order`, `track_order` and `cancel_order`. Two more, `remove_from_cart`
+and `clear_cart`, let an assistant take things off the cart instead of saying it can't; any
+change to the cart makes an earlier preview stale, so the order must be previewed again. Each has a Zod input and
 output schema in `packages/schemas/src/mcp.ts`. Failures come back as structured tool errors
 with a stable `code` (for example `ALLERGEN_CONFLICT`, `CONFIRMATION_EXPIRED`,
 `ORDER_NOT_CANCELLABLE`), so an assistant can explain what happened instead of guessing.

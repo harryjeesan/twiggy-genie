@@ -7,8 +7,10 @@ The project has three parts:
 1. **Twiggy Commerce API**: restaurants, menus, carts, orders and an order-status
    simulator, seeded from the dataset in [`data/`](data/README.md).
 2. **Twiggy MCP server**: a remote Streamable HTTP endpoint at `/mcp` with a bearer token
-   per user. It exposes 8 tools: `search_restaurants`, `get_menu`, `add_to_cart`,
-   `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+   per user. It exposes the brief's 8 tools: `search_restaurants`, `get_menu`, `add_to_cart`,
+   `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`, plus
+   `remove_from_cart` and `clear_cart` so an assistant can act on "remove the dosa" or
+   "empty my cart".
 3. **Genie**: a Next.js chat app with streaming replies, a visible trace of every tool
    call, a live cart panel and an order tracker. It is just another MCP client of the same
    server.
@@ -309,7 +311,7 @@ instance can continue it.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Auth and data model (10) | `packages/db/src/schema.ts`, `apps/server/src/rest/routes/{auth,me,eval}.ts`, hashed tokens in `rest/lib/tokenHash.ts`, per-user filtering in `rest/lib/service.ts`                                                                                                                                           |
 | Commerce API (15)        | `apps/server/src/rest/` (integration suite in `rest/__integration__`), `packages/domain/src/{eta,lifecycle}.ts`                                                                                                                                                                                               |
-| MCP server (20)          | `apps/server/src/mcp/` (auth, 8 tools, structured errors), `packages/schemas/src/mcp.ts`, trap suite in `apps/server/src/mcp/__integration__`, [Connect an MCP client](#connect-an-mcp-client)                                                                                                                |
+| MCP server (20)          | `apps/server/src/mcp/` (auth, the 8 brief tools plus 2 cart tools, structured errors), `packages/schemas/src/mcp.ts`, trap suite in `apps/server/src/mcp/__integration__`, [Connect an MCP client](#connect-an-mcp-client)                                                                                                                |
 | Agent quality (20)       | `packages/agent/` (loop, confirmation gate, clarification policy), `apps/web/`                                                                                                                                                                                                                                |
 | Guardrails (15)          | `packages/domain/src/{guardrails,confirmation}.ts` + tests, `packages/db/src/injectionClassifier.ts`, `evals/src/traps/`                                                                                                                                                                                      |
 | Evals (10)               | `evals/`, [Latest results](#latest-results)                                                                                                                                                                                                                                                                   |

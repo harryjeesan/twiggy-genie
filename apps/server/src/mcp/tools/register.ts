@@ -1,4 +1,4 @@
-// Registers the 8 Twiggy MCP tools (PLAN.md's MCP table) on a per-request
+// Registers the Twiggy MCP tools (PLAN.md's 8, plus remove_from_cart and clear_cart) on a per-request
 // McpServer instance. One `DomainPort` is closed over per registration call;
 // `index.ts` builds a fresh McpServer (and fresh tool registrations) for
 // every request in stateless mode, so there is no risk of one user's
@@ -35,6 +35,10 @@ import {
   TrackOrderOutputSchema,
   ViewCartInputSchema,
   ViewCartOutputSchema,
+  RemoveFromCartInputSchema,
+  RemoveFromCartOutputSchema,
+  ClearCartInputSchema,
+  ClearCartOutputSchema,
 } from '@twiggy/schemas';
 import { z } from 'zod';
 import { guarded, toolOk } from '../errors.js';
@@ -72,6 +76,16 @@ function requireUser(extra: RequestHandlerExtra<ServerRequest, ServerNotificatio
   }
   return user;
 }
+
+// Same reasoning as add_to_cart: an out-of-range quantity comes back as a structured
+// QUANTITY_INVALID from the domain, not the SDK's plain-text validation error.
+const RemoveFromCartToolInputShape = RemoveFromCartInputSchema.extend({
+  quantity: z
+    .number()
+    .int()
+    .optional()
+    .describe('How many to take off (1 to 20). Omit to remove the dish completely.'),
+}).shape;
 
 export function registerTools(server: McpServer, domain: DomainPort): void {
   server.registerTool(
@@ -155,6 +169,55 @@ export function registerTools(server: McpServer, domain: DomainPort): void {
       guarded(async () => {
         const user = requireUser(extra);
         const cart = await domain.viewCart(user);
+        return toolOk(cart);
+      }),
+  );
+
+  server.registerTool(
+    'remove_from_cart',
+    {
+      title: 'Remove from cart',
+      description:
+        "Take a dish off the user's cart by dish_id: omit quantity to remove it completely, or pass how many " +
+        'to take off. Returns the updated cart. Any earlier preview no longer matches; preview again before ' +
+        'placing.' +
+        SERVER_ENFORCED,
+      inputSchema: RemoveFromCartToolInputShape,
+      outputSchema: RemoveFromCartOutputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args, extra): Promise<CallToolResult> =>
+      guarded(async () => {
+        const user = requireUser(extra);
+        const cart = await domain.removeFromCart(user, args.dish_id, args.quantity);
+        return toolOk(cart);
+      }),
+  );
+
+  server.registerTool(
+    'clear_cart',
+    {
+      title: 'Clear cart',
+      description:
+        "Empty the user's cart. Only when the user asks to empty or clear it. Returns the empty cart.",
+      inputSchema: ClearCartInputSchema.shape,
+      outputSchema: ClearCartOutputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (_args, extra): Promise<CallToolResult> =>
+      guarded(async () => {
+        const user = requireUser(extra);
+        const cart = await domain.clearCart(user);
         return toolOk(cart);
       }),
   );
