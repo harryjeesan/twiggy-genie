@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +52,9 @@ const META_LABEL: Record<string, string> = {
   'high-value-ack-needed': 'Needs a second confirmation (over ₹2,000)',
 };
 
+/** Starter prompts on the empty chat; tapping one sends it like a typed message. */
+const SUGGESTIONS = ['Something spicy under ₹400', 'A light veg dinner', 'South Indian breakfast'];
+
 export interface ChatPanelHandle {
   send: (text: string) => Promise<void>;
   /** Shows a message from Genie that didn't come from a chat turn (e.g. the Cancel button). */
@@ -67,9 +71,11 @@ export const ChatPanel = forwardRef<
     onHighValueAckNeeded?: () => void;
     /** Genie started or finished answering. */
     onBusyChange?: (busy: boolean) => void;
+    /** Shows the guest note under the message box. */
+    guest?: boolean;
   }
 >(function ChatPanel(
-  { onCartMightHaveChanged, onPreview, onOrderPlaced, onHighValueAckNeeded, onBusyChange },
+  { onCartMightHaveChanged, onPreview, onOrderPlaced, onHighValueAckNeeded, onBusyChange, guest },
   ref,
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -237,73 +243,130 @@ export const ChatPanel = forwardRef<
     }
   }
 
+  // Until something happens (a message, a note), show the welcome screen instead of a list.
+  const isFresh = messages.every((m) => m.id === 'welcome' || m.id === 'usual');
+  const usual = messages.find((m) => m.id === 'usual');
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}
-          >
-            <div
-              className={cn(
-                'min-w-0 max-w-[85%] rounded-[var(--radius)] px-3 py-2 text-sm [overflow-wrap:anywhere]',
-                m.role === 'user'
-                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
-                  : 'border border-white/10 bg-white/[0.08] text-foreground',
-              )}
-            >
-              {m.meta.length > 0 && (
-                <div className="mb-1 flex flex-wrap gap-1">
-                  {m.meta.map((meta, i) => (
-                    <Badge
-                      key={i}
-                      variant={meta.kind === 'gate-blocked' ? 'destructive' : 'default'}
-                    >
-                      {META_LABEL[meta.kind] ?? meta.kind}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-              <p className="whitespace-pre-wrap">{m.text || (m.role === 'assistant' ? '…' : '')}</p>
-              {m.role === 'assistant' && <ToolTrace entries={m.trace} />}
-            </div>
+      {isFresh ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-10 text-center">
+          <h2 className="text-4xl font-bold tracking-tight sm:text-5xl">
+            Hi, I&apos;m Twiggy Genie.
+          </h2>
+          <p className="max-w-xl text-base text-foreground/80 sm:text-lg">
+            Tell me what you&apos;re in the mood for: a cuisine, a budget, how spicy.{' '}
+            <br className="hidden sm:block" />
+            I&apos;ll find something that fits your diet and allergens.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            {SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={busy}
+                onClick={() => void send(s)}
+                className="rounded-full border border-white/15 bg-white/[0.06] px-5 py-2.5 text-sm font-medium backdrop-blur transition-colors hover:border-primary/60 hover:bg-primary/15 disabled:opacity-50"
+              >
+                {s}
+              </button>
+            ))}
           </div>
-        ))}
-        <div ref={endRef} />
-      </div>
-      {voiceError && (
-        <p role="status" className="border-t border-border px-3 pt-2 text-xs text-destructive">
-          {voiceError}
-        </p>
+          {usual && (
+            <p className="max-w-xl rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm">
+              {usual.text}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}
+            >
+              <div
+                className={cn(
+                  'min-w-0 max-w-[85%] rounded-2xl px-4 py-2.5 text-sm [overflow-wrap:anywhere]',
+                  m.role === 'user'
+                    ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
+                    : 'border border-white/10 bg-white/[0.08] text-foreground',
+                )}
+              >
+                {m.meta.length > 0 && (
+                  <div className="mb-1 flex flex-wrap gap-1">
+                    {m.meta.map((meta, i) => (
+                      <Badge
+                        key={i}
+                        variant={meta.kind === 'gate-blocked' ? 'destructive' : 'default'}
+                      >
+                        {META_LABEL[meta.kind] ?? meta.kind}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+                <p className="whitespace-pre-wrap">
+                  {m.text || (m.role === 'assistant' ? '…' : '')}
+                </p>
+                {m.role === 'assistant' && <ToolTrace entries={m.trace} />}
+              </div>
+            </div>
+          ))}
+          <div ref={endRef} />
+        </div>
       )}
-      <form
-        className="flex gap-2 border-t border-border p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send(input);
-        }}
-      >
-        <input
-          className="flex-1 rounded-[var(--radius)] border border-border bg-black/30 px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/50"
-          placeholder="order me something spicy under ₹400..."
-          maxLength={2000}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={busy}
-        />
-        <MicButton
-          disabled={busy}
-          onTranscript={(text) => {
-            setVoiceError(null);
-            setInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 2000));
+      <div className="px-4 pb-4 sm:px-5 sm:pb-5">
+        {voiceError && (
+          <p role="status" className="mb-2 px-2 text-xs text-destructive">
+            {voiceError}
+          </p>
+        )}
+        <form
+          className="flex items-center gap-2 rounded-2xl border border-white/15 bg-black/35 p-2 backdrop-blur focus-within:border-primary/50"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(input);
           }}
-          onError={setVoiceError}
-        />
-        <Button type="submit" disabled={busy || !input.trim()}>
-          Send
-        </Button>
-      </form>
+        >
+          <input
+            className="min-w-0 flex-1 bg-transparent px-3 py-2 text-base outline-none placeholder:text-foreground/60"
+            placeholder="order me something spicy under ₹400..."
+            aria-label="Message Genie"
+            maxLength={2000}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={busy}
+          />
+          <MicButton
+            disabled={busy}
+            className="h-11 w-11 rounded-xl px-0"
+            onTranscript={(text) => {
+              setVoiceError(null);
+              setInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 2000));
+            }}
+            onError={setVoiceError}
+          />
+          <Button
+            type="submit"
+            className="h-11 rounded-xl px-6 text-base"
+            disabled={busy || !input.trim()}
+          >
+            Send
+          </Button>
+        </form>
+        <p className="mt-3 text-center text-xs text-foreground/75">
+          {guest && (
+            <>
+              You&apos;re chatting as a <span className="font-semibold text-foreground">Guest</span>{' '}
+              with a demo profile (veg, no peanuts, Bengaluru, ₹500).{' '}
+              <Link href="/signup" className="font-medium text-primary hover:underline">
+                Sign up to save your profile and orders.
+              </Link>{' '}
+            </>
+          )}
+          Every MCP call is shown here.
+        </p>
+      </div>
     </div>
   );
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -64,8 +64,16 @@ export function CartPanel({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle>Cart</CardTitle>
+      <CardHeader className="flex flex-row items-center gap-4 p-5 pb-3">
+        <ShoppingBag className="size-7 shrink-0 text-primary" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <CardTitle className="text-lg">Cart</CardTitle>
+          {empty && (
+            <p className="text-sm text-foreground/75">
+              Nothing yet. Ask Genie for something to eat.
+            </p>
+          )}
+        </div>
         {!empty &&
           (confirmClear ? (
             <div className="flex items-center gap-1">
@@ -92,10 +100,8 @@ export function CartPanel({
             </Button>
           ))}
       </CardHeader>
-      <CardContent className="flex flex-col gap-2 text-sm">
-        {empty ? (
-          <p className="text-muted-foreground">Nothing yet -- ask Genie for something to eat.</p>
-        ) : (
+      <CardContent className={empty && !error ? 'hidden' : 'flex flex-col gap-2 px-5 pb-5 text-sm'}>
+        {empty ? null : (
           <>
             <ul className="flex flex-col gap-2">
               {cart.items.map((item) => (

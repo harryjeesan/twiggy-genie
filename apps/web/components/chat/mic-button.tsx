@@ -21,8 +21,10 @@ export function MicButton({
   disabled,
   onTranscript,
   onError,
+  className,
 }: {
   disabled?: boolean;
+  className?: string;
   onTranscript: (text: string) => void;
   /** A message to show, or null to clear it. */
   onError: (message: string | null) => void;
@@ -136,7 +138,7 @@ export function MicButton({
       }
       aria-pressed={recording}
       title={recording ? 'Listening… pause to finish, or tap to stop' : 'Speak your message'}
-      className={cn('px-3 transition-shadow duration-75')}
+      className={cn('px-3 transition-shadow duration-75', className)}
       style={
         recording
           ? { boxShadow: `0 0 0 ${2 + Math.round(level * 10)}px rgb(239 68 68 / 0.3)` }
