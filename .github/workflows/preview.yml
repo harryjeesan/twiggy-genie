@@ -1,0 +1,120 @@
+name: preview
+
+# Per-PR preview environment. Does not block merge.
+#
+# Vercel builds both previews from the branch through its GitHub integration:
+# the server (twiggy-server, container from Dockerfile.vercel) and Genie
+# (twiggy-genie, apps/web). The Vercel bot comments their URLs on the PR.
+# This workflow adds a Neon branch database per PR (when NEON_API_KEY and
+# NEON_PROJECT_ID are set; otherwise it skips) and deletes it when the PR
+# closes.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  deployments: write
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  NEON_BRANCH: preview/pr-${{ github.event.pull_request.number }}
+
+jobs:
+  neon-branch:
+    name: Create Neon branch database
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+      db_url: ${{ steps.create-branch.outputs.db_url }}
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID || secrets.NEON_PROJECT_ID }}
+    steps:
+      - name: Check Neon secrets
+        id: check
+        run: |
+          if [ -n "$NEON_API_KEY" ] && [ -n "$NEON_PROJECT_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create Neon branch for this PR
+        id: create-branch
+        if: steps.check.outputs.configured == 'true'
+        uses: neondatabase/create-branch-action@v6
+        with:
+          project_id: ${{ env.NEON_PROJECT_ID }}
+          branch_name: ${{ env.NEON_BRANCH }}
+          api_key: ${{ env.NEON_API_KEY }}
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.configured == 'true'
+
+      - uses: pnpm/action-setup@v4
+        if: steps.check.outputs.configured == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.configured == 'true'
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.check.outputs.configured == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Run migrations + seed on the preview branch
+        if: steps.check.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ steps.create-branch.outputs.db_url }}
+        run: |
+          node .github/scripts/run-if-defined.mjs db:migrate
+          node .github/scripts/run-if-defined.mjs db:seed
+
+  comment:
+    name: Comment preview URLs on PR
+    if: always() && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    needs: [neon-branch]
+    steps:
+      - name: Post or update PR comment
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-urls
+          message: |
+            ### Preview environment
+
+            | Piece | Status |
+            | --- | --- |
+            | Neon branch DB | ${{ needs.neon-branch.outputs.configured == 'true' && 'created' || 'skipped (no NEON_API_KEY / NEON_PROJECT_ID yet; server uses the in-memory repository)' }} |
+            | Server and Genie | built by Vercel from this branch; see the Vercel bot's comment for the URLs (MCP: `<server URL>/mcp`) |
+
+  teardown:
+    name: Tear down preview environment
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID || secrets.NEON_PROJECT_ID }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          echo "neon=$([ -n "$NEON_API_KEY" ] && [ -n "$NEON_PROJECT_ID" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Delete Neon preview branch
+        if: steps.check.outputs.neon == 'true'
+        continue-on-error: true
+        uses: neondatabase/delete-branch-action@v3
+        with:
+          project_id: ${{ env.NEON_PROJECT_ID }}
+          branch: ${{ env.NEON_BRANCH }}
+          api_key: ${{ env.NEON_API_KEY }}

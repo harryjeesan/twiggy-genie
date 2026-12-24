@@ -1,0 +1,19 @@
+# BuildKit reads <Dockerfile>.dockerignore next to the Dockerfile in
+# preference to a root .dockerignore. Context is the repo root.
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/.vercel
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+**/*.log
+.git
+.github
+.claude
+.env
+.env.*
+evals/results
+docs

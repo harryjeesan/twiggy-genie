@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-background: #0b0c0f;
+  --color-foreground: #e9eaec;
+  /* Panels are tinted glass over the food photos (see the glass utility below). */
+  --color-card: rgb(16 17 22 / 0.55);
+  --color-card-foreground: #e9eaec;
+  --color-border: rgb(255 255 255 / 0.12);
+  --color-muted: rgb(255 255 255 / 0.07);
+  --color-muted-foreground: #9aa0ab;
+  --color-primary: #ff7a45;
+  --color-primary-foreground: #1a0e07;
+  --color-accent: rgb(255 255 255 / 0.14);
+  --color-destructive: #ef4444;
+  --color-success: #22c55e;
+  --color-warning: #eab308;
+  --radius: 1rem;
+  --animate-kenburns: kenburns 16s ease-out both;
+}
+
+/* Slow zoom on the background photos. */
+@keyframes kenburns {
+  from {
+    transform: scale(1.1);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* Frosted glass: the photos show through, blurred, behind a dark tint. */
+@utility glass {
+  background-color: var(--color-card);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid var(--color-border);
+  box-shadow:
+    0 10px 40px rgb(0 0 0 / 0.35),
+    inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+/* Browsers without backdrop blur get a more solid panel so text stays readable. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --color-card: rgb(16 17 22 / 0.9);
+  }
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.18);
+  border-radius: 999px;
+}

@@ -1,0 +1,9 @@
+data/
+pnpm-lock.yaml
+.next/
+dist/
+evals/results/
+packages/db/migrations/meta/
+CLAUDE.md
+docs/PLAN.md
+**/next-env.d.ts

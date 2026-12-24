@@ -65,7 +65,7 @@ Dish diet is derived at seed time from \`veg\_type\` and \`jain\_friendly\` into
 
 REST under `/api/v1`, documented with OpenAPI generated from the Zod schemas.
 
-- **Auth:** `POST /auth/signup`, `POST /auth/login`, `GET/PUT /me/profile`, `POST /me/tokens` (mint an MCP token).
+- **Auth:** `POST /auth/signup`, `POST /auth/login`, `POST /auth/password/{forgot,verify,reset}` (emailed 6-digit code), `GET/PUT /me/profile`, `POST /me/tokens` (mint an MCP token).
 - **Eval contract:** `POST /api/eval/token` with `{diet, allergens, city, budget}` creates a fresh user and profile and returns `{"token"}`. Rate limited, optionally gated by an `EVAL_ENABLED` flag, tokens expire after 24 hours.
 - **Catalogue:** `GET /restaurants?city&cuisine&veg&maxPrice&minRating&maxEta&q`, `GET /restaurants/:id/menu`.
 - **Cart:** `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:id`, `DELETE /cart/items/:id`.
@@ -87,6 +87,8 @@ REST under `/api/v1`, documented with OpenAPI generated from the Zod schemas.
 | `get_menu` | restaurant\_id | dishes with diet, allergens, spice, price, `safe_for_you` + reason | Description returned in a `untrusted_text` field |
 | `add_to_cart` | dish\_id, quantity, replace\_cart? | cart | Rejects allergen, diet, closed, other-restaurant conflict |
 | `view_cart` | none | cart, totals, eta, budget status |  |
+| `remove_from_cart` (added) | dish\_id, quantity? | cart | Omit quantity to remove the dish; a changed cart makes any preview stale |
+| `clear_cart` (added) | none | empty cart | Only when the user asks; makes any preview stale |
 | `preview_order` | none | confirmation\_id, expires\_at, items, total, eta, warnings, `requires_high_value_ack` | Re-validates everything; stores hash of cart |
 | `place_order` | confirmation\_id, acknowledge\_high\_value? | order\_id, status, eta | Fails without a valid, unexpired, unused id matching the current cart |
 | `track_order` | order\_id | status, timeline, eta\_remaining | Own orders only |

@@ -1,0 +1,68 @@
+name: release
+
+# docs/PLAN.md: "push to main -> release-please opens or updates the
+# release PR; on merge creates tag, GitHub Release, CHANGELOG". Merging the
+# release PR pushes to main, which Vercel deploys to production; the tag then
+# runs the deploy workflow (GHCR image vX.Y.Z, migrations, smoke test).
+# One product version for the whole repo (release-type: simple), driven by
+# conventional commits: fix -> patch, feat -> minor, "!"/BREAKING CHANGE ->
+# major (pre-1.0, feat bumps minor: 0.0.0 -> 0.1.0). Config:
+# release-please-config.json / .release-please-manifest.json.
+#
+# A release created with GITHUB_TOKEN does not trigger other workflows'
+# `release: published`, so the deploy workflow and the release eval gate are
+# called from here directly.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  deploy-production:
+    name: Deploy ${{ needs.release-please.outputs.tag_name }} to production
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      packages: write
+      deployments: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      ref: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
+
+  eval-release-gate:
+    name: Release eval gate
+    needs: [release-please, deploy-production]
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    uses: ./.github/workflows/eval.yml
+    with:
+      gate: true
+      ref: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
