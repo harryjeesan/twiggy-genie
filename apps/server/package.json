@@ -16,7 +16,7 @@
     "mcp:smoke": "tsx scripts/smoke-client.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
+    "@hono/node-server": "^2.1.13",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@twiggy/db": "workspace:*",
     "@twiggy/domain": "workspace:*",
