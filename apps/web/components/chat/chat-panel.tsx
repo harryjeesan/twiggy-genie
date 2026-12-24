@@ -249,8 +249,8 @@ export const ChatPanel = forwardRef<
               className={cn(
                 'min-w-0 max-w-[85%] rounded-[var(--radius)] px-3 py-2 text-sm [overflow-wrap:anywhere]',
                 m.role === 'user'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-foreground',
+                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
+                  : 'border border-white/10 bg-white/[0.08] text-foreground',
               )}
             >
               {m.meta.length > 0 && (
@@ -285,7 +285,7 @@ export const ChatPanel = forwardRef<
         }}
       >
         <input
-          className="flex-1 rounded-[var(--radius)] border border-border bg-muted px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/50"
+          className="flex-1 rounded-[var(--radius)] border border-border bg-black/30 px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/50"
           placeholder="order me something spicy under ₹400..."
           maxLength={2000}
           value={input}
