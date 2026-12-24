@@ -91,3 +91,26 @@ describe('profile address and delivery area', () => {
     expect(r.body).toMatchObject({ address: 'Somewhere in town', lat: null, lng: null });
   });
 });
+
+describe('display name', () => {
+  it('saves, keeps when left out, clears with "", and refuses odd characters', async () => {
+    const u = await newUser(app);
+    expect((await u.call('GET', '/me/profile')).body.display_name).toBeNull();
+
+    const put = await saveProfile(u, { display_name: '  Harry  ' });
+    expect(put.status).toBe(200);
+    expect(put.body.display_name).toBe('Harry');
+
+    // A save without the field (an older client) keeps the name.
+    expect((await saveProfile(u, {})).body.display_name).toBe('Harry');
+    expect((await u.call('GET', '/me/profile')).body.display_name).toBe('Harry');
+
+    for (const bad of ['<script>', 'a'.repeat(41), 'Harry\u0000']) {
+      expect((await saveProfile(u, { display_name: bad })).status).toBe(400);
+    }
+    expect((await saveProfile(u, { display_name: "Zoë O'Neil-Rao" })).body.display_name).toBe(
+      "Zoë O'Neil-Rao",
+    );
+    expect((await saveProfile(u, { display_name: '' })).body.display_name).toBeNull();
+  });
+});

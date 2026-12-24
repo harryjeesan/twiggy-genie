@@ -12,6 +12,7 @@ import type {
   PlaceOrderDecision,
   PlaceOrderResult,
   PlaceOrderState,
+  ProfileInput,
   Repository,
 } from './repository.js';
 import * as schema from './schema.js';
@@ -123,10 +124,7 @@ export class DrizzleRepository implements Repository {
     return (row as User) ?? null;
   }
 
-  async upsertProfile(
-    userId: string,
-    input: Omit<Profile, 'userId' | 'updatedAt'>,
-  ): Promise<Profile> {
+  async upsertProfile(userId: string, input: ProfileInput): Promise<Profile> {
     const [row] = await this.db
       .insert(schema.profiles)
       .values({
@@ -138,6 +136,7 @@ export class DrizzleRepository implements Repository {
         lat: input.lat,
         lng: input.lng,
         defaultBudgetPaise: input.defaultBudgetPaise,
+        displayName: input.displayName ?? null,
       })
       .onConflictDoUpdate({
         target: schema.profiles.userId,
@@ -149,6 +148,7 @@ export class DrizzleRepository implements Repository {
           lat: input.lat,
           lng: input.lng,
           defaultBudgetPaise: input.defaultBudgetPaise,
+          ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
           updatedAt: new Date(),
         },
       })

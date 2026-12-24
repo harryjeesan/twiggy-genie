@@ -94,6 +94,7 @@ export async function callTwiggyApi<T>(
 
 /** Shape of GET/PUT /api/v1/me/profile. */
 export interface ApiProfile {
+  display_name?: string | null;
   diet: UserProfile['diet'];
   allergens: string[];
   city: string;

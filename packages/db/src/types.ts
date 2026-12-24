@@ -25,6 +25,8 @@ export interface Profile {
   lat: number | null;
   lng: number | null;
   defaultBudgetPaise: number | null;
+  /** Optional name shown in the app; null when not set. */
+  displayName: string | null;
   updatedAt: Date;
 }
 
